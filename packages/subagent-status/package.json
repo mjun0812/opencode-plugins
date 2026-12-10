@@ -23,12 +23,24 @@
   "exports": {
     "./tui": "./tui.tsx"
   },
-  "dependencies": {
-    "@opencode/plugin": "^2.4.0"
-  },
   "peerDependencies": {
+    "@opencode/plugin": ">=2.4.0",
     "@opentui/core": ">=0.8.0",
     "@opentui/solid": ">=0.8.0",
     "solid-js": ">=1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": {
+      "optional": true
+    },
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
   }
 }

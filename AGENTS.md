@@ -25,7 +25,8 @@ opencode plugin add 'github:mjun0812/opencode-plugins#main::path:packages/<name>
 
 - pluginは `packages/<name>/` に置き、package名は `@mjun0812/opencode-<name>` にする。
 - pluginの各部分は `package.json` の `exports` で公開する。サーバー側は `.`、TUI側は `./tui`、RPCの定義は `./rpc` に置く。
-- `@opencode/plugin` は `dependencies` に、JSXを描くTUIが使う `@opentui/core`、`@opentui/solid`、`solid-js` は `peerDependencies` に書く。
+- `@opencode/plugin`、`@opentui/core`、`@opentui/solid`、`solid-js` はOpenCodeが実行時に用意する。pluginの `package.json` では `peerDependencies` に書き、`peerDependenciesMeta` で `optional` にする。`dependencies` に書くと、installのたびに約230MBの依存が利用者のキャッシュへ入る。
+- 型チェックに使う上記のpackageは、直下の `package.json` の `devDependencies` に書く。
 - 各pluginには `README.md`(英語)と `README_ja.md`(日本語)を置き、表示や設定などplugin単位の説明はここに書く。
 - pluginを追加、削除、改名した場合は、直下の `README.md` と `README_ja.md` の一覧を同時に更新する。
 - 依存を変えた場合は `bun install` を実行し、`bun.lock` も一緒にcommitする。
