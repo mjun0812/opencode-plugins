@@ -10,6 +10,8 @@ My [OpenCode](https://opencode.ai) plugins.
 | -------------------------------------------------------- | ---- | ------------------------------------------------------ |
 | [subagent-status](packages/subagent-status/README_ja.md) | TUI  | 実行中のサブエージェントを入力欄の上に1つ1行で並べる。 |
 
+![subagent-statusが入力欄の上に並べたサブエージェント](packages/subagent-status/images/screenshot.png)
+
 ## Installation
 
 pluginは `packages/` の下に1つずつあり、Gitの指定でinstallする。npmには公開していない。

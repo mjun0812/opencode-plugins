@@ -10,6 +10,8 @@ My [OpenCode](https://opencode.ai) plugins.
 | ----------------------------------------------------- | ---- | --------------------------------------------------------- |
 | [subagent-status](packages/subagent-status/README.md) | TUI  | Lists running subagents above the composer, one per line. |
 
+![Subagents listed above the composer by subagent-status](packages/subagent-status/images/screenshot.png)
+
 ## Installation
 
 Each plugin lives in its own directory under `packages/` and is installed with a Git specifier. The plugins are not published to npm.
