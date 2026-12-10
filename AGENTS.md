@@ -50,6 +50,7 @@ bun install
 ```
 
 Markdown、JSON、YAML、TypeScriptは `oxfmt`、shell scriptは `shellcheck` と `shfmt` でチェックする。TypeScriptは `tsc` で型をチェックする。
+テストは `bun test` で実行する。テストファイルはソースの隣に `<name>.test.ts` として置き、OpenCodeが渡す `ctx` を偽物に差し替えて、モデルもOpenCodeも動かさずに確かめる。
 
 Issue, PRは英語で記述する。
 
