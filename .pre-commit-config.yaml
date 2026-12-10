@@ -14,6 +14,13 @@ repos:
         pass_filenames: false
         files: ^(packages/|package\.json$|tsconfig\.json$|bun\.lock$)
 
+      - id: test
+        name: test the plugins
+        entry: bun test
+        language: system
+        pass_filenames: false
+        files: ^(packages/|package\.json$|bun\.lock$)
+
       - id: shellcheck
         name: lint with shellcheck
         entry: shellcheck
