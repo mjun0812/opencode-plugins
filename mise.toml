@@ -1,0 +1,10 @@
+[tools]
+bun = "latest"
+"npm:oxfmt" = "latest"
+prek = "latest"
+shellcheck = "latest"
+shfmt = "latest"
+
+[tasks.release]
+description = "Sync the version into every package.json, commit, tag, and push"
+run = "bash scripts/release.sh"
