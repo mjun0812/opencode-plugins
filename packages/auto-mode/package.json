@@ -1,0 +1,51 @@
+{
+  "name": "@mjun0812/opencode-auto-mode",
+  "version": "0.1.0",
+  "description": "OpenCode plugin that lets a model approve or block tool calls, like Claude Code's auto mode",
+  "keywords": [
+    "auto-mode",
+    "opencode",
+    "opencode-plugin",
+    "permission"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mjun0812/opencode-plugins.git",
+    "directory": "packages/auto-mode"
+  },
+  "files": [
+    "index.ts",
+    "mode.ts",
+    "rpc.ts",
+    "tui.tsx",
+    "README.md",
+    "README_ja.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.tsx",
+    "./rpc": "./rpc.ts"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.4.0",
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": {
+      "optional": true
+    },
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  }
+}
