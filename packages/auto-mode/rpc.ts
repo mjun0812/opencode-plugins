@@ -13,6 +13,8 @@ const JUDGE = {
         providerID: { type: "string" },
         id: { type: "string" },
         variant: { type: "string" },
+        // 判定専用モデル (decision model) のときだけ置く。無ければ文章を生成するモデルとして扱う
+        type: { type: "string", enum: ["decision"] },
       },
       required: ["providerID", "id"],
       additionalProperties: false,
@@ -44,4 +46,5 @@ export interface Judge {
   providerID: string;
   id: string;
   variant?: string;
+  type?: "decision";
 }

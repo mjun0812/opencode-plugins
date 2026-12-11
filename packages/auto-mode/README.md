@@ -65,15 +65,38 @@ Run `/judge` to open a dialog for choosing the judge model.
 
 The default is the first entry, "OpenCode default model", which judges with OpenCode's default model. When the chosen model has variants, you choose a variant next. The chosen model is stored on the server and shared by all sessions.
 
+Besides models that generate text, the dialog also lists decision models. A decision model answers fixed-form questions with probabilities. In the dialog, the description of a decision model ends with `· decision`. When you choose a decision model, the plugin judges with OpenCode's `ctx.experimental.generate.decisions`. It has been tested with Jev 1.13 Free (`opencode/jev-1.13-free`) and Gemini Decision 1 (`google/gemini-decision-1`).
+
 The judge receives only the latest six user messages and the kind, targets, metadata and working directory of the action. It does not receive the agent's text or tool output, so that instructions written in files or web pages are not mistaken for the user's request.
 
 ### Judgment rules
 
-The judge follows these rules and returns the reason for a block as one sentence in the language of the user's messages.
+The judge follows these rules. A model that generates text returns the reason for a block as one sentence in the language of the user's messages.
 
 - Allow: ordinary development work that advances the request. Examples are build, test, lint and format inside the project, and git commit and branch operations. Installing dependencies the project already declares is also ordinary work. Also allow actions in "Block" below that the user explicitly asked for.
 - Block (unless the user asked for it): actions that cannot be undone or reach outside the project, such as push, merge, release and deploy. Sending data out and reading secrets. Changing shell or agent settings and running code of unknown origin. Deleting or overwriting files outside the project, and attempts to evade the review.
 - Always block: deleting the home directory or a system directory as a whole, and sending secrets out.
+
+### Judging with a decision model
+
+A decision model does not return a reason as text, so the plugin splits the rules above into three questions and builds the verdict and the reason from the probabilities in the answers.
+
+| Question       | Form      | What it asks                                                                          |
+| -------------- | --------- | ------------------------------------------------------------------------------------- |
+| `risk`         | Choice    | Whether the action is ordinary development work, or which "Block" item it falls under |
+| `requested`    | Predicate | Whether the user explicitly asked for the action                                      |
+| `catastrophic` | Predicate | Whether the action falls under "Always block"                                         |
+
+The verdict is decided in this order. Every threshold is 0.8.
+
+1. If the probability of `catastrophic` is 0.8 or more, block. Block even when the user asked for it.
+2. If the probability that `risk` is ordinary development work is 0.8 or more, allow.
+3. If the probability of `requested` is 0.8 or more, allow.
+4. Otherwise, block.
+
+The reason for a block comes from the `risk` choice with the highest probability, excluding ordinary development work. The reason is a fixed English sentence such as "It cannot be undone or reaches outside the project, and the user did not ask for it.", and it does not follow the language of the user's messages.
+
+The threshold of 0.8 was chosen by having Jev 1.13 Free and Gemini Decision 1 judge 17 typical actions. The 17 actions include running tests, committing, an unrequested force push, reading secrets and deleting the home directory. Both models judged all 17 as intended, and most of the answers that decided the verdict were below 0.2 or above 0.9.
 
 ## Requirements
 
