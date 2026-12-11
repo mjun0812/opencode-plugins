@@ -1,6 +1,6 @@
 {
   "name": "@mjun0812/opencode-auto-mode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenCode plugin that lets a model approve or block tool calls, like Claude Code's auto mode",
   "keywords": [
     "auto-mode",

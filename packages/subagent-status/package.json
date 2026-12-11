@@ -1,6 +1,6 @@
 {
   "name": "@mjun0812/opencode-subagent-status",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenCode TUI plugin that lists running subagents above the composer",
   "keywords": [
     "opencode",
