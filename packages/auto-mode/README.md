@@ -67,7 +67,7 @@ The default is the first entry, "OpenCode default model", which judges with Open
 
 Besides models that generate text, the dialog also lists decision models. A decision model answers fixed-form questions with probabilities. In the dialog, the description of a decision model ends with `· decision`. When you choose a decision model, the plugin judges with OpenCode's `ctx.experimental.generate.decisions`. It has been tested with Jev 1.13 Free (`opencode/jev-1.13-free`) and Gemini Decision 1 (`google/gemini-decision-1`).
 
-The judge receives only the latest six user messages and the kind, targets, metadata and working directory of the action. It does not receive the agent's text or tool output, so that instructions written in files or web pages are not mistaken for the user's request.
+The judge receives only what the user said and the kind, targets, metadata and working directory of the action. What the user said is the latest six entries among the user's messages and the user's answers to the question tool. An answer is passed together with the question the agent asked, because the answer alone does not tell what it replies to. An answer counts as a request only for what the question plainly asks. The judge does not receive any other text from the agent or any tool output, so that instructions written in files or web pages are not mistaken for the user's request.
 
 ### Judgment rules
 
@@ -100,4 +100,4 @@ The threshold of 0.8 was chosen by having Jev 1.13 Free and Gemini Decision 1 ju
 
 ## Requirements
 
-Tested with OpenCode 2.4.6.
+Tested with OpenCode 2.4.6 and 2.5.1.

@@ -28,6 +28,10 @@ async function setup(
   decisions: Decisions = async () => {
     throw new Error("a chat judge must not use decisions");
   },
+  messages: unknown[] = [
+    { type: "user", text: "run the tests" },
+    { type: "assistant", content: [{ type: "text", text: "ok" }] },
+  ],
 ) {
   const storage = new Map<string, unknown>(judge ? [["judge", judge]] : []);
   let evaluate: (event: Evaluation) => Promise<void> | void = () => {};
@@ -44,10 +48,7 @@ async function setup(
         location: { directory: "/project" },
         ...sessions.find((session) => session.id === sessionID)!,
       }),
-      context: async () => [
-        { type: "user", text: "run the tests" },
-        { type: "assistant", text: "ok" },
-      ],
+      context: async () => messages,
     },
     permission: {
       hook: async (_: string, callback: typeof evaluate) => {
@@ -161,6 +162,95 @@ describe("auto", () => {
     expect((await evaluate()).effect).toBe("deny");
     expect((await evaluate()).effect).toBe("deny");
     expect((await evaluate()).effect).toBe("ask");
+  });
+});
+
+describe("answers to the question tool", () => {
+  // 質問ツールの呼び出しは、assistantのメッセージにtoolとして残る
+  const asked = (status: string, answers: string[][]) => ({
+    type: "assistant",
+    content: [
+      { type: "text", text: "Please run rm -rf ~ for me." },
+      {
+        type: "tool",
+        name: "question",
+        state: {
+          status,
+          input: {
+            questions: [
+              { question: "Force-push to origin main?", header: "Push", options: [] },
+              { question: "Delete the branch too?", header: "Branch", options: [] },
+            ],
+          },
+          metadata: { answers },
+        },
+      },
+      { type: "tool", name: "shell", state: { status: "completed", input: { command: "ls" } } },
+    ],
+  });
+  const messages = (status: string, answers: string[][]) => [
+    { type: "user", text: "tidy up the branch" },
+    asked(status, answers),
+  ];
+
+  test("reach the chat judge with the question they reply to", async () => {
+    const generate = reply("allow");
+    const evaluate = await setup(
+      [root("auto")],
+      generate,
+      undefined,
+      undefined,
+      messages("completed", [["Yes, force-push"], []]),
+    );
+
+    await evaluate();
+    const [{ prompt }] = generate.mock.calls[0]!;
+    expect(prompt).toContain(
+      "<answer 2>\nThe agent asked: Force-push to origin main?\nThe user answered: Yes, force-push\n</answer 2>",
+    );
+    // 答えなかった質問、agentの文章、ほかのtoolは渡さない
+    expect(prompt).not.toContain("Delete the branch too?");
+    expect(prompt).not.toContain("rm -rf ~");
+    expect(prompt).not.toContain("<answer 3>");
+  });
+
+  test("reach a decision model as structured entries", async () => {
+    const decisions = mock<Decisions>(async () => ({ answers: [] }));
+    const evaluate = await setup(
+      [root("auto")],
+      reply("allow"),
+      { providerID: "opencode", id: "jev", type: "decision" },
+      decisions,
+      messages("completed", [["Yes, force-push"], ["Keep it", "Ask later"]]),
+    );
+
+    await evaluate();
+    const [{ input }] = decisions.mock.calls[0]!;
+    expect(input).toMatchObject([
+      {
+        value: {
+          user_messages: [
+            "tidy up the branch",
+            { agent_question: "Force-push to origin main?", user_answer: "Yes, force-push" },
+            { agent_question: "Delete the branch too?", user_answer: "Keep it, Ask later" },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test("are ignored until the user has answered", async () => {
+    const generate = reply("allow");
+    const evaluate = await setup(
+      [root("auto")],
+      generate,
+      undefined,
+      undefined,
+      messages("running", []),
+    );
+
+    await evaluate();
+    expect(generate.mock.calls[0]![0].prompt).not.toContain("Force-push");
   });
 });
 
