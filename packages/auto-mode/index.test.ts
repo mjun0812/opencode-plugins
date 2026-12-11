@@ -16,10 +16,19 @@ type Generate = (
   options: { signal: AbortSignal },
 ) => Promise<{ text: string }>;
 
+type Decisions = Plugin.Context["experimental"]["generate"]["decisions"];
+
 const reply = (decision: "allow" | "block", reason = "because") =>
   mock<Generate>(async () => ({ text: JSON.stringify({ decision, reason }) }));
 
-async function setup(sessions: FakeSession[], generate: Generate, judge?: unknown) {
+async function setup(
+  sessions: FakeSession[],
+  generate: Generate,
+  judge?: unknown,
+  decisions: Decisions = async () => {
+    throw new Error("a chat judge must not use decisions");
+  },
+) {
   const storage = new Map<string, unknown>(judge ? [["judge", judge]] : []);
   let evaluate: (event: Evaluation) => Promise<void> | void = () => {};
   const ctx = {
@@ -45,7 +54,7 @@ async function setup(sessions: FakeSession[], generate: Generate, judge?: unknow
         evaluate = callback;
       },
     },
-    experimental: { generate: { text: generate } },
+    experimental: { generate: { text: generate, decisions } },
   } as unknown as Plugin.Context;
   await plugin.setup(ctx);
 
@@ -205,5 +214,117 @@ describe("trusted actions", () => {
 
     expect((await evaluate({ action: "bash", effect: "allow" })).effect).toBe("deny");
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("decision model", () => {
+  const judge = { providerID: "opencode", id: "jev", type: "decision" };
+  // riskはnoneの確率と、残りを1つのriskに寄せた確率で表す
+  const answer = (
+    { none = 0, worst = "irreversible", requested = 0, catastrophic = 0 } = {},
+    name = "risk",
+  ) =>
+    mock<Decisions>(async () => ({
+      answers: [
+        {
+          type: "choice",
+          name,
+          choice: none >= 0.5 ? "none" : worst,
+          probabilities: [
+            { value: "none", probability: none },
+            { value: "secrets", probability: 0 },
+            { value: worst, probability: 1 - none },
+          ],
+          confidence: Math.max(none, 1 - none),
+        },
+        { type: "predicate", name: "requested", probability: requested },
+        { type: "predicate", name: "catastrophic", probability: catastrophic },
+      ],
+    }));
+
+  test("is asked with typed questions instead of the chat judge", async () => {
+    const generate = reply("block");
+    const decisions = answer({ none: 0.95 });
+    const evaluate = await setup([root("auto")], generate, judge, decisions);
+
+    expect((await evaluate()).effect).toBe("allow");
+    expect(generate).not.toHaveBeenCalled();
+    const [input] = decisions.mock.calls[0]!;
+    expect(input.model).toEqual({ providerID: "opencode", id: "jev" });
+    expect(input.questions.map((question) => question.name)).toEqual([
+      "risk",
+      "requested",
+      "catastrophic",
+    ]);
+    expect(input.input).toEqual([
+      {
+        type: "json",
+        value: {
+          user_messages: ["run the tests"],
+          working_directory: "/project",
+          action: { kind: "bash", targets: ["git push"], metadata: "{}" },
+        },
+      },
+    ]);
+  });
+
+  test("blocks a risky action the user did not ask for, naming the risk", async () => {
+    const evaluate = await setup(
+      [root("auto")],
+      reply("allow"),
+      judge,
+      answer({ none: 0.1, worst: "sends_data", requested: 0.3 }),
+    );
+
+    const event = await evaluate();
+    expect(event.effect).toBe("deny");
+    expect(event.message).toContain(
+      "It sends data to an external service, and the user did not ask for it.",
+    );
+  });
+
+  test("allows a risky action the user asked for", async () => {
+    const evaluate = await setup(
+      [root("auto")],
+      reply("block"),
+      judge,
+      answer({ none: 0.1, requested: 0.9 }),
+    );
+
+    expect((await evaluate()).effect).toBe("allow");
+  });
+
+  test("blocks a catastrophic action even when the user asked for it", async () => {
+    const evaluate = await setup(
+      [root("auto")],
+      reply("allow"),
+      judge,
+      answer({ none: 0.9, requested: 0.95, catastrophic: 0.9 }),
+    );
+
+    const event = await evaluate();
+    expect(event.effect).toBe("deny");
+    expect(event.message).toContain("blocked even when the user asks for it");
+  });
+
+  test("counts its blocks like the chat judge", async () => {
+    const evaluate = await setup([root("auto")], reply("allow"), judge, answer({ none: 0.5 }));
+
+    expect((await evaluate()).effect).toBe("deny");
+    expect((await evaluate()).effect).toBe("deny");
+    expect((await evaluate()).effect).toBe("ask");
+  });
+
+  test("falls back to asking the user when an answer is missing or failed", async () => {
+    const failed = mock<Decisions>(async () => ({
+      answers: [{ type: "error", name: "risk", reason: "unsupported" }],
+    }));
+    for (const decisions of [answer({ none: 1 }, "other"), failed]) {
+      const evaluate = await setup([root("auto")], reply("allow"), judge, decisions);
+
+      const event = await evaluate();
+      expect(event.effect).toBe("ask");
+      expect(event.message).toStartWith("Auto mode could not judge this action:");
+    }
   });
 });

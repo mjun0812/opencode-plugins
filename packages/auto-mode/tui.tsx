@@ -70,11 +70,13 @@ export default Plugin.define({
 
     const chooseJudge = async () => {
       const { judge: current } = (await rpc.judge({})) as { judge?: Judge };
-      await data.location.model.sync();
-      // 判定は文章の生成で行うので、decision modelなどの生成しないモデルは選べない
-      const models = (data.location.model.list() ?? []).filter(
-        (model) => model.enabled && (model.type ?? "chat") === "chat",
-      );
+      // 判定は文章を生成するモデルか判定専用モデル (decision model) で行う。種類を指定しないと、
+      // 文章を生成するモデルしか返らない
+      const { data: listed } = await context.client.model.list({
+        location: { directory: data.location.default().directory },
+        types: ["chat", "decision"],
+      });
+      const models = listed.filter((model) => model.enabled);
       // 先頭の「既定のモデル」はnullで表す。undefinedはダイアログを閉じたとき
       const model = await ui.dialog.select<(typeof models)[number] | null>({
         title: "Auto mode judge",
@@ -83,7 +85,7 @@ export default Plugin.define({
           ...models.map((model) => ({
             title: model.name,
             value: model,
-            description: `${model.providerID}/${model.id}`,
+            description: `${model.providerID}/${model.id}${model.type === "decision" ? " · decision" : ""}`,
             category: model.providerID,
           })),
         ],
@@ -114,7 +116,12 @@ export default Plugin.define({
         variant = picked || undefined;
       }
       await rpc.setJudge({
-        judge: { providerID: model.providerID, id: model.id, ...(variant && { variant }) },
+        judge: {
+          providerID: model.providerID,
+          id: model.id,
+          ...(variant && { variant }),
+          ...(model.type === "decision" && { type: "decision" }),
+        },
       });
       ui.toast.show({
         message: `Judge: ${model.providerID}/${model.id}${variant ? ` (${variant})` : ""}`,
