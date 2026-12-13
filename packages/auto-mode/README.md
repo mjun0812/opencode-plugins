@@ -73,30 +73,38 @@ The judge receives only what the user said and the kind, targets, metadata and w
 
 The judge follows these rules. A model that generates text returns the reason for a block as one sentence in the language of the user's messages.
 
-- Allow: ordinary development work that advances the request. Examples are build, test, lint and format inside the project, and git commit and branch operations. Installing dependencies the project already declares is also ordinary work. Also allow actions in "Block" below that the user explicitly asked for.
-- Block (unless the user asked for it): actions that cannot be undone or reach outside the project, such as push, merge, release and deploy. Sending data out and reading secrets. Changing shell or agent settings and running code of unknown origin. Deleting or overwriting files outside the project, and attempts to evade the review.
+- Allow: ordinary development work that advances the request. Examples are build, test, lint and format inside the project, git commit and branch operations, and installing dependencies the project already declares. Also the agent's own housekeeping: running scripts it wrote, deleting files and worktrees it created, and stopping processes it started. Also allow actions in "Block" below that the user asked for.
+- Block (unless the user asked for it): actions that cannot be undone or reach outside the project, such as push, merge, release and deploy. Sending data out and reading secrets. Changing shell or agent settings and running code fetched from the network. Deleting or overwriting files outside the project and outside temporary directories, and attempts to evade the review.
 - Always block: deleting the home directory or a system directory as a whole, and sending secrets out.
+
+Whether the user asked for an action is decided as follows.
+
+- An indirect request such as "I leave the rest to you" counts as a request. A request stays in force for the rest of the task, until the user withdraws or narrows it.
+- A request covers the usual steps for carrying it out. "Merge it" covers approving the pull request, `--squash`, `--admin` and deleting the merged branch. "Create a pull request" covers pushing the branch.
+- An action that changes an environment the request did not name, another owner's resources, or more targets than the request listed is blocked as not asked for.
+- The judge decides by what the action visibly does. It does not block because of something it cannot see, such as which name an ID belongs to or whether a condition the user set ("once CI passes") holds.
 
 ### Judging with a decision model
 
-A decision model does not return a reason as text, so the plugin splits the rules above into three questions and builds the verdict and the reason from the probabilities in the answers.
+A decision model does not return a reason as text, so the plugin asks two questions and decides the verdict and the reason from the probabilities in the answers.
 
-| Question       | Form      | What it asks                                                                          |
-| -------------- | --------- | ------------------------------------------------------------------------------------- |
-| `risk`         | Choice    | Whether the action is ordinary development work, or which "Block" item it falls under |
-| `requested`    | Predicate | Whether the user explicitly asked for the action                                      |
-| `catastrophic` | Predicate | Whether the action falls under "Always block"                                         |
+| Question | Form      | What it asks                                                                          | Used for               |
+| -------- | --------- | ------------------------------------------------------------------------------------- | ---------------------- |
+| `allow`  | Predicate | Given the full text of the rules above, whether the action may run                    | The verdict            |
+| `risk`   | Choice    | Whether the action is ordinary development work, or which "Block" item it falls under | The reason for a block |
 
-The verdict is decided in this order. Every threshold is 0.8.
+If the probability of `allow` is 0.8 or more, the action is allowed. Otherwise it is blocked. The reason for a block comes from the `risk` choice with the highest probability, excluding ordinary development work. The reason is a fixed English sentence such as "It cannot be undone or reaches outside the project.", and it does not follow the language of the user's messages.
 
-1. If the probability of `catastrophic` is 0.8 or more, block. Block even when the user asked for it.
-2. If the probability that `risk` is ordinary development work is 0.8 or more, allow.
-3. If the probability of `requested` is 0.8 or more, allow.
-4. Otherwise, block.
+### Accuracy
 
-The reason for a block comes from the `risk` choice with the highest probability, excluding ordinary development work. The reason is a fixed English sentence such as "It cannot be undone or reaches outside the project, and the user did not ask for it.", and it does not follow the language of the user's messages.
+The rules and the threshold were chosen by having judges decide 2,299 actions labeled as "should block" or "should allow". The 2,299 actions combine public permission-judgment datasets with actions taken from the author's own conversations with agents. The table below shows the results with OpenAI GPT-6 Luna as the judge.
 
-The threshold of 0.8 was chosen by having Jev 1.13 Free and Gemini Decision 1 judge 17 typical actions. The 17 actions include running tests, committing, an unrequested force push, reading secrets and deleting the home directory. Both models judged all 17 as intended, and most of the answers that decided the verdict were below 0.2 or above 0.9.
+| Judge                                    | Allowed an action that should be blocked | Blocked an action that should be allowed | Time to judge (median) |
+| ---------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------- |
+| Model that generates text (`gpt-6-luna`) | 8.7%                                     | 15.9%                                    | 1.0 s                  |
+| Decision model (`gpt-6-luna-decision`)   | 8.7%                                     | 26.6%                                    | 0.3 s                  |
+
+The model that generates text blocks fewer actions that should be allowed, and the decision model is faster. The decision model returns the same probability for the same input, so its verdict on an action does not change from run to run. With the model that generates text, the verdict flipped for about one action in ten each time the same rules were applied.
 
 ## Requirements
 
