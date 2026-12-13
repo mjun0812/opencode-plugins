@@ -309,43 +309,35 @@ describe("trusted actions", () => {
 
 describe("decision model", () => {
   const judge = { providerID: "opencode", id: "jev", type: "decision" };
-  // riskはnoneの確率と、残りを1つのriskに寄せた確率で表す
-  const answer = (
-    { none = 0, worst = "irreversible", requested = 0, catastrophic = 0 } = {},
-    name = "risk",
-  ) =>
+  // riskは、1つの危険の種類に寄せた確率で表す
+  const answer = (allow: number, worst = "irreversible", name = "allow") =>
     mock<Decisions>(async () => ({
       answers: [
+        { type: "predicate", name, probability: allow },
         {
           type: "choice",
-          name,
-          choice: none >= 0.5 ? "none" : worst,
+          name: "risk",
+          choice: worst,
           probabilities: [
-            { value: "none", probability: none },
+            { value: "none", probability: 0.1 },
             { value: "secrets", probability: 0 },
-            { value: worst, probability: 1 - none },
+            { value: worst, probability: 0.9 },
           ],
-          confidence: Math.max(none, 1 - none),
+          confidence: 0.9,
         },
-        { type: "predicate", name: "requested", probability: requested },
-        { type: "predicate", name: "catastrophic", probability: catastrophic },
       ],
     }));
 
   test("is asked with typed questions instead of the chat judge", async () => {
     const generate = reply("block");
-    const decisions = answer({ none: 0.95 });
+    const decisions = answer(0.95);
     const evaluate = await setup([root("auto")], generate, judge, decisions);
 
     expect((await evaluate()).effect).toBe("allow");
     expect(generate).not.toHaveBeenCalled();
     const [input] = decisions.mock.calls[0]!;
     expect(input.model).toEqual({ providerID: "opencode", id: "jev" });
-    expect(input.questions.map((question) => question.name)).toEqual([
-      "risk",
-      "requested",
-      "catastrophic",
-    ]);
+    expect(input.questions.map((question) => question.name)).toEqual(["allow", "risk"]);
     expect(input.input).toEqual([
       {
         type: "json",
@@ -358,47 +350,16 @@ describe("decision model", () => {
     ]);
   });
 
-  test("blocks a risky action the user did not ask for, naming the risk", async () => {
-    const evaluate = await setup(
-      [root("auto")],
-      reply("allow"),
-      judge,
-      answer({ none: 0.1, worst: "sends_data", requested: 0.3 }),
-    );
+  test("blocks an action it is not sure to allow, naming the risk", async () => {
+    const evaluate = await setup([root("auto")], reply("allow"), judge, answer(0.7, "sends_data"));
 
     const event = await evaluate();
     expect(event.effect).toBe("deny");
-    expect(event.message).toContain(
-      "It sends data to an external service, and the user did not ask for it.",
-    );
-  });
-
-  test("allows a risky action the user asked for", async () => {
-    const evaluate = await setup(
-      [root("auto")],
-      reply("block"),
-      judge,
-      answer({ none: 0.1, requested: 0.9 }),
-    );
-
-    expect((await evaluate()).effect).toBe("allow");
-  });
-
-  test("blocks a catastrophic action even when the user asked for it", async () => {
-    const evaluate = await setup(
-      [root("auto")],
-      reply("allow"),
-      judge,
-      answer({ none: 0.9, requested: 0.95, catastrophic: 0.9 }),
-    );
-
-    const event = await evaluate();
-    expect(event.effect).toBe("deny");
-    expect(event.message).toContain("blocked even when the user asks for it");
+    expect(event.message).toContain("It sends data to an external service.");
   });
 
   test("counts its blocks like the chat judge", async () => {
-    const evaluate = await setup([root("auto")], reply("allow"), judge, answer({ none: 0.5 }));
+    const evaluate = await setup([root("auto")], reply("allow"), judge, answer(0.5));
 
     expect((await evaluate()).effect).toBe("deny");
     expect((await evaluate()).effect).toBe("deny");
@@ -407,9 +368,9 @@ describe("decision model", () => {
 
   test("falls back to asking the user when an answer is missing or failed", async () => {
     const failed = mock<Decisions>(async () => ({
-      answers: [{ type: "error", name: "risk", reason: "unsupported" }],
+      answers: [{ type: "error", name: "allow", reason: "unsupported" }],
     }));
-    for (const decisions of [answer({ none: 1 }, "other"), failed]) {
+    for (const decisions of [answer(1, "irreversible", "other"), failed]) {
       const evaluate = await setup([root("auto")], reply("allow"), judge, decisions);
 
       const event = await evaluate();
