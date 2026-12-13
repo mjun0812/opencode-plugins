@@ -94,7 +94,7 @@ export function setup(ctx: Plugin.Context, views: Views) {
           }))
         )
           return;
-        await session.remove({ sessionID: chat.child.sessionID });
+        await session.remove({ sessionID: chat.child.sessionID }).catch(ignoreDeleted);
         delete chat.child;
         if (current() === parent) ui.panel.close();
         return;
@@ -103,27 +103,12 @@ export function setup(ctx: Plugin.Context, views: Views) {
         question = (await ui.dialog.prompt({ title: "Ask in side chat" }))?.trim();
         if (!question) return;
       }
-      if (!chat.child) {
-        const { id } = await session.fork({ sessionID: parent });
-        try {
-          await session.update({
-            sessionID: id,
-            permissions: [
-              { action: "*", resource: "*", effect: "deny" },
-              ...["read", "glob", "grep"].map((action) => ({
-                action,
-                resource: "*",
-                effect: "allow" as const,
-              })),
-              { action: "read", resource: "*.env", effect: "deny" },
-              { action: "read", resource: "*.env.*", effect: "deny" },
-            ],
-          });
-        } catch (error) {
-          await session.remove({ sessionID: id });
-          throw error;
-        }
-        chat.child = { sessionID: id };
+      const existing =
+        chat.child && (await session.get({ sessionID: chat.child.sessionID }).catch(ignoreDeleted));
+      if (!existing) delete chat.child;
+      if (!chat.child || question) {
+        const id = await prepareChild(parent, existing);
+        chat.child ??= { sessionID: id };
       }
       const child = chat.child;
       if (entry) child.entry = entry;
@@ -145,6 +130,37 @@ export function setup(ctx: Plugin.Context, views: Views) {
       ui.toast.show({ message: String(error), variant: "error" });
     } finally {
       chat.busy = false;
+    }
+  }
+
+  async function prepareChild(parent: string, existing?: { id: string; agent?: string }) {
+    const source = await session.get({ sessionID: parent });
+    if (!source.agent) throw new Error("Select an agent in the parent session first");
+    const { data: agent } = await ctx.client.agent.get({
+      agentID: source.agent,
+      location: source.location,
+    });
+    const rules = [...agent.permissions, ...(source.permissions ?? [])];
+    const fork = existing ?? (await session.fork({ sessionID: parent }));
+    try {
+      if (fork.agent !== source.agent)
+        throw new Error("The agent changed. Open /side and discard the old chat with d.");
+      // 後のルールが優先される。許可を足さず、親の評価順のまま読み取り系だけを再現する。
+      await session.update({
+        sessionID: fork.id,
+        permissions: [
+          { action: "*", resource: "*", effect: "deny" },
+          ...rules.flatMap((rule) =>
+            readActions(rule.action).map((action) => ({ ...rule, action })),
+          ),
+          { action: "read", resource: "*.env", effect: "deny" },
+          { action: "read", resource: "*.env.*", effect: "deny" },
+        ],
+      });
+      return fork.id;
+    } catch (error) {
+      if (!existing) await session.remove({ sessionID: fork.id }).catch(ignoreDeleted);
+      throw error;
     }
   }
 
@@ -176,6 +192,25 @@ export function setup(ctx: Plugin.Context, views: Views) {
       },
     });
   }
+}
+
+function readActions(pattern: string) {
+  // OpenCode のアクション名は * と ? によるワイルドカードを使える。
+  const matcher = new RegExp(
+    "^" + RegExp.escape(pattern).replaceAll("\\*", ".*").replaceAll("\\?", ".") + "$",
+  );
+  return ["read", "glob", "grep"].filter((action) => matcher.test(action));
+}
+
+function ignoreDeleted(error: unknown): undefined {
+  if (
+    typeof error === "object" &&
+    error &&
+    "_tag" in error &&
+    error._tag === "SessionNotFoundError"
+  )
+    return;
+  throw error;
 }
 
 function pair(entry: Entry) {

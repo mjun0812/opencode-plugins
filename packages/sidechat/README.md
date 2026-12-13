@@ -38,4 +38,6 @@ Enter `/side Find the callers`. On first use, the plugin forks the parent sessio
 | `d`   | Confirm deletion of the child session. The next use creates a new fork |
 | `Esc` | Close the panel and keep the conversation                              |
 
+Each question uses the read restrictions of the parent agent and session. If you switch agents, open `/side` and press `d` to discard the old chat before asking another question. If you delete the child session elsewhere, the next `/side` starts a new conversation.
+
 The TUI keeps question history and child session links in memory for each parent. Exiting the TUI drops those links, but OpenCode retains any child sessions you did not discard.

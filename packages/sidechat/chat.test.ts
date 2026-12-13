@@ -5,6 +5,7 @@ import { setup, type Views } from "./chat";
 
 function fixture(answers: string[] = []) {
   let parent = "alpha";
+  let agent = "build";
   let commands: readonly KeymapCommand[] = [];
   let dialog!: Parameters<Views["history"]>[0];
   let panel!: Parameters<Views["panel"]>[0];
@@ -21,20 +22,34 @@ function fixture(answers: string[] = []) {
     permissions?: { action: string; effect: string; resource: string }[];
   }[] = [];
   let forks = 0;
+  const deleted = new Set<string>();
+  const agentRules = [{ action: "*", resource: "*", effect: "allow" }];
+  const parentRules: typeof agentRules = [];
   const session = Object.fromEntries(
-    ["generate", "fork", "update", "prompt", "remove"].map((method) => [
+    ["generate", "get", "fork", "update", "prompt", "remove"].map((method) => [
       method,
-      async (request: object) => {
-        calls.push({ method, sessionID: "", ...request });
+      async (request: { sessionID: string }) => {
+        if (deleted.has(request.sessionID))
+          throw Object.assign(new Error("Session not found"), {
+            _tag: "SessionNotFoundError",
+            sessionID: request.sessionID,
+          });
+        if (method === "get")
+          return {
+            id: request.sessionID,
+            agent: request.sessionID === parent ? agent : "build",
+            permissions: parentRules,
+          };
+        calls.push({ method, ...request });
         if (failure === method) throw new Error(method);
-        if (method === "fork") return { id: `child${++forks}` };
+        if (method === "fork") return { id: `child${++forks}`, agent: "build" };
         if (method === "generate") return { text: answers.shift() ?? `reply${calls.length}!` };
         return { id: `message${calls.length}` };
       },
     ]),
   );
   const ctx = {
-    client: { session },
+    client: { session, agent: { get: async () => ({ data: { permissions: agentRules } }) } },
     renderer: { copyToClipboardOSC52: (text: string) => !!copies.push(text) },
     keymap: {
       layer: (make: () => { commands: readonly KeymapCommand[] }) => (commands = make().commands),
@@ -54,6 +69,10 @@ function fixture(answers: string[] = []) {
     await command!.run(text);
   }
   return {
+    deleted,
+    switchAgent: (name: string) => (agent = name),
+    agentRules,
+    parentRules,
     calls,
     errors,
     copies,
@@ -146,6 +165,62 @@ test("read only fork precedes child prompt", async () => {
   expect(f.calls[2].text).toMatch(/parent conversation.*reference/i);
   expect(f.calls[2].text).toMatch(/do not continue/i);
   expect(f.opened).toBe(true);
+});
+
+test("respect configured and session-specific restrictions on each side prompt", async () => {
+  const f = fixture();
+  f.agentRules.push(
+    { action: "read", resource: "*.pem", effect: "deny" },
+    { action: "gr?p", resource: "*", effect: "ask" },
+  );
+  f.parentRules.push({ action: "glob", resource: "*", effect: "deny" });
+  await f.side("inspect");
+  function decision(action: string, resource: string) {
+    return f.calls
+      .findLast((c) => c.method === "update")!
+      .permissions!.findLast(
+        (r) => [action, "*"].includes(r.action) && [resource, "*"].includes(r.resource),
+      )?.effect;
+  }
+  expect(decision("read", "*.pem")).toBe("deny");
+  expect(decision("read", "notes.md")).toBe("allow");
+  expect(decision("grep", "*")).toBe("ask");
+  expect(decision("glob", "*")).toBe("deny");
+  f.agentRules.push({ action: "read", resource: "*", effect: "ask" });
+  await f.side("again");
+  expect(decision("read", "notes.md")).toBe("ask");
+});
+
+test("do not apply a different agent's rules to an existing chat", async () => {
+  const f = fixture();
+  await f.side("one");
+  f.close();
+  f.switchAgent("plan");
+  await f.side("two");
+  expect(f.calls.filter((c) => c.method === "prompt")).toHaveLength(1);
+  expect(f.errors[0]).toContain("agent changed");
+  await f.side();
+  expect(f.opened).toBe(true);
+  await f.panel.discard();
+  expect(f.opened).toBe(false);
+});
+
+test("recover a deleted fork on reopen, follow-up and discard", async () => {
+  const f = fixture();
+  await f.side("one");
+  f.deleted.add("child1");
+  await f.side("two");
+  expect(f.calls.at(-1)!.sessionID).toBe("child2");
+  f.deleted.add("child2");
+  f.input("three");
+  await f.panel.ask();
+  expect(f.calls.at(-1)!.sessionID).toBe("child3");
+  f.deleted.add("child3");
+  await f.panel.discard();
+  expect(f.opened).toBe(false);
+  await f.side();
+  expect(f.panel.sessionID).toBe("child4");
+  expect(f.errors).toEqual([]);
 });
 
 test("reopen and follow up in the same panel", async () => {
