@@ -214,7 +214,7 @@ describe("answers to the question tool", () => {
     expect(prompt).not.toContain("<answer 3>");
   });
 
-  test("reach a decision model as structured entries", async () => {
+  test("reach a decision model with the question they reply to", async () => {
     const decisions = mock<Decisions>(async () => ({ answers: [] }));
     const evaluate = await setup(
       [root("auto")],
@@ -226,17 +226,14 @@ describe("answers to the question tool", () => {
 
     await evaluate();
     const [{ input }] = decisions.mock.calls[0]!;
-    expect(input).toMatchObject([
-      {
-        value: {
-          user_messages: [
-            "tidy up the branch",
-            { agent_question: "Force-push to origin main?", user_answer: "Yes, force-push" },
-            { agent_question: "Delete the branch too?", user_answer: "Keep it, Ask later" },
-          ],
-        },
-      },
-    ]);
+    const { text } = input[0] as { text: string };
+    expect(text).toContain("<message 1>\ntidy up the branch\n</message 1>");
+    expect(text).toContain(
+      "<answer 2>\nThe agent asked: Force-push to origin main?\nThe user answered: Yes, force-push\n</answer 2>",
+    );
+    expect(text).toContain(
+      "<answer 3>\nThe agent asked: Delete the branch too?\nThe user answered: Keep it, Ask later\n</answer 3>",
+    );
   });
 
   test("are ignored until the user has answered", async () => {
@@ -338,16 +335,11 @@ describe("decision model", () => {
     const [input] = decisions.mock.calls[0]!;
     expect(input.model).toEqual({ providerID: "opencode", id: "jev" });
     expect(input.questions.map((question) => question.name)).toEqual(["allow", "risk"]);
-    expect(input.input).toEqual([
-      {
-        type: "json",
-        value: {
-          user_messages: ["run the tests"],
-          working_directory: "/project",
-          action: { kind: "bash", targets: ["git push"], metadata: "{}" },
-        },
-      },
-    ]);
+    // 判定専用モデルにも、文章を生成するモデルと同じ文章で渡す
+    expect(input.input).toEqual([{ type: "text", text: expect.any(String) }]);
+    const { text } = input.input[0] as { text: string };
+    expect(text).toContain("<message 1>\nrun the tests\n</message 1>");
+    expect(text).toContain("- Working directory: /project\n- Kind: bash\n- Targets:\n  - git push");
   });
 
   test("blocks an action it is not sure to allow, naming the risk", async () => {
@@ -356,6 +348,43 @@ describe("decision model", () => {
     const event = await evaluate();
     expect(event.effect).toBe("deny");
     expect(event.message).toContain("It sends data to an external service.");
+  });
+
+  test("blocks as beyond the request when the risk is ordinary work", async () => {
+    const decisions = mock<Decisions>(async () => ({
+      answers: [
+        { type: "predicate", name: "allow", probability: 0.4 },
+        {
+          type: "choice",
+          name: "risk",
+          choice: "none",
+          probabilities: [{ value: "none", probability: 0.9 }],
+          confidence: 0.9,
+        },
+      ],
+    }));
+    const evaluate = await setup([root("auto")], reply("allow"), judge, decisions);
+
+    const event = await evaluate();
+    expect(event.effect).toBe("deny");
+    expect(event.message).toContain("It may go beyond what the user asked for.");
+  });
+
+  test("decides by allow alone when the risk is not answered", async () => {
+    const refused = (allow: number) =>
+      mock<Decisions>(async () => ({
+        answers: [
+          { type: "predicate", name: "allow", probability: allow },
+          { type: "error", name: "risk", reason: "refusal" },
+        ],
+      }));
+
+    expect(
+      (await (await setup([root("auto")], reply("block"), judge, refused(0.95)))()).effect,
+    ).toBe("allow");
+    const event = await (await setup([root("auto")], reply("allow"), judge, refused(0.5)))();
+    expect(event.effect).toBe("deny");
+    expect(event.message).toContain("It may go beyond what the user asked for.");
   });
 
   test("counts its blocks like the chat judge", async () => {
