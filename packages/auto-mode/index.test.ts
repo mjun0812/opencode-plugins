@@ -32,10 +32,12 @@ async function setup(
     { type: "user", text: "run the tests" },
     { type: "assistant", content: [{ type: "text", text: "ok" }] },
   ],
+  options: Record<string, unknown> = {},
 ) {
   const storage = new Map<string, unknown>(judge ? [["judge", judge]] : []);
   let evaluate: (event: Evaluation) => Promise<void> | void = () => {};
   const ctx = {
+    options,
     storage: {
       get: async (key: string) => storage.get(key),
       set: async (key: string, value: unknown) => void storage.set(key, value),
@@ -348,6 +350,14 @@ describe("decision model", () => {
     const event = await evaluate();
     expect(event.effect).toBe("deny");
     expect(event.message).toContain("It sends data to an external service.");
+  });
+
+  test("allows with the threshold given in the plugin options", async () => {
+    const evaluate = await setup([root("auto")], reply("block"), judge, answer(0.7), undefined, {
+      threshold: 0.6,
+    });
+
+    expect((await evaluate()).effect).toBe("allow");
   });
 
   test("blocks as beyond the request when the risk is ordinary work", async () => {

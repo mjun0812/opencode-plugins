@@ -16,9 +16,9 @@ const MESSAGE_CHARS = 2_000;
 // 止めた操作をagentが言い換えて試し続けないよう、続けて止めたら次は人に確認する
 const MAX_CONSECUTIVE_BLOCKS = 3;
 // 判定専用モデルが答えた「通してよい」の確率が、これ以上なら許可する。下げると、止めるべき操作を通す
-// ことが増え、通すべき操作を止めることが減る。GPT-6 Lunaで、止めるべき操作を通す割合が、文章を生成する
-// モデルと同じになる値にした
-const THRESHOLD = 0.92;
+// ことが増え、通すべき操作を止めることが減る。確率の分かれ方はモデルで違うので、plugin optionsの
+// thresholdで変えられるようにする
+const THRESHOLD = 0.8;
 
 // 許可のままなら判定しない操作。project外のパスへの読み書きは、external_directoryとして先に判定される。
 // executeはCode Modeの入口で、中で呼ぶtoolはそれぞれ判定される
@@ -182,7 +182,7 @@ ${request.resources.map((resource) => `  - ${resource}`).join("\n")}
       { model: ref, input: [{ type: "text", text: context }], questions: QUESTIONS },
       { signal },
     );
-    return decide(answers);
+    return decide(answers, ctx.options.threshold ?? THRESHOLD);
   }
 
   // 判定を先に書かせると、根拠を書く前に最初のtokenで判定が決まるので、理由を先に書かせる
@@ -214,14 +214,14 @@ type Answer = Awaited<
 // 判定専用モデルは理由の文を返さないので、方針の全体を1つの質問 (allow) にして、その確率で決める。
 // 止めた理由は、危険の種類を選ばせる質問 (risk) の答えから作る。riskは判定に使わないので、答えられ
 // なかったときも判定する
-function decide(answers: readonly Answer[]): Verdict {
+function decide(answers: readonly Answer[], threshold: number): Verdict {
   const byName = new Map(answers.map((answer) => [answer.name, answer]));
   const allow = byName.get("allow");
   if (allow?.type === "error") throw new Error(`the judge could not answer allow: ${allow.reason}`);
   if (allow?.type !== "predicate") {
     throw new Error(`unreadable reply from the judge: ${JSON.stringify(answers)}`);
   }
-  if (allow.probability >= THRESHOLD) return { decision: "allow", reason: "" };
+  if (allow.probability >= threshold) return { decision: "allow", reason: "" };
   const risk = byName.get("risk");
   // 危険の種類が通常の開発作業なのに通さないのは、依頼の範囲を超えたとみたときである
   if (risk?.type !== "choice" || risk.choice === "none") {

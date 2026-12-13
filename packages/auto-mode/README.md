@@ -95,22 +95,46 @@ A decision model receives the same text as a model that generates text: what the
 | `allow`  | Predicate | Given the full text of the rules above, whether the action may run                    | The verdict            |
 | `risk`   | Choice    | Whether the action is ordinary development work, or which "Block" item it falls under | The reason for a block |
 
-If the probability of `allow` is 0.92 or more, the action is allowed. Otherwise it is blocked. The reason for a block comes from the most probable `risk` choice and is a fixed English sentence such as "It cannot be undone or reaches outside the project." When the most probable choice is ordinary development work, or when `risk` is not answered, the plugin takes the action as going beyond the request and gives "It may go beyond what the user asked for." The reason does not follow the language of the user's messages.
+If the probability of `allow` is at or above the threshold, the action is allowed. Otherwise it is blocked. The reason for a block comes from the most probable `risk` choice and is a fixed English sentence such as "It cannot be undone or reaches outside the project." When the most probable choice is ordinary development work, or when `risk` is not answered, the plugin takes the action as going beyond the request and gives "It may go beyond what the user asked for." The reason does not follow the language of the user's messages.
+
+### Threshold for decision models
+
+The threshold is 0.8 by default. Raising it lets fewer actions that should be blocked through, and blocks more actions that should be allowed. To change it, set the plugin option `threshold` in `plugins` of `opencode.json`.
+
+```json
+{
+  "plugins": [
+    {
+      "package": "github:mjun0812/opencode-plugins#main::path:packages/auto-mode",
+      "options": { "threshold": 0.92 }
+    }
+  ]
+}
+```
+
+Decision models spread their probabilities differently, so choose the threshold for the model you use. The table below was measured on the same labeled actions as "Accuracy" below: all 2,299 for GPT-6 Luna, and 300 sampled from them for Jev 1.13 Free.
+
+| Decision model | Threshold | Allowed an action that should be blocked | Blocked an action that should be allowed |
+| -------------- | --------- | ---------------------------------------- | ---------------------------------------- |
+| GPT-6 Luna     | 0.8       | 9.2%                                     | 12.7%                                    |
+| GPT-6 Luna     | 0.92      | 6.4%                                     | 16.8%                                    |
+| Jev 1.13 Free  | 0.6       | 15.4%                                    | 23.0%                                    |
+| Jev 1.13 Free  | 0.8       | 1.9%                                     | 45.6%                                    |
+
+Jev 1.13 Free often gives actions that should be allowed a probability between 0.6 and 0.9, so it blocks more actions than GPT-6 Luna at the same threshold.
 
 ### Accuracy
 
-The rules and the threshold were chosen by having judges decide 2,299 actions labeled as "should block" or "should allow". The 2,299 actions combine public permission-judgment datasets with actions taken from the author's own conversations with agents. The table below shows the results with OpenAI GPT-6 Luna as the judge.
+The rules were chosen by having judges decide 2,299 actions labeled as "should block" or "should allow". The 2,299 actions combine public permission-judgment datasets with actions taken from the author's own conversations with agents. The table below shows the results with OpenAI GPT-6 Luna as the judge.
 
-| Judge                                        | Allowed an action that should be blocked | Blocked an action that should be allowed | Time to judge (median) |
-| -------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------- |
-| Model that generates text (`gpt-6-luna`)     | 7.9%                                     | 8.9%                                     | 1.1 s                  |
-| Decision model (`gpt-6-luna-decision`, 0.92) | 6.4%                                     | 16.8%                                    | 0.2 s                  |
+| Judge                                               | Allowed an action that should be blocked | Blocked an action that should be allowed | Time to judge (median) |
+| --------------------------------------------------- | ---------------------------------------- | ---------------------------------------- | ---------------------- |
+| Model that generates text (`gpt-6-luna`)            | 7.9%                                     | 8.9%                                     | 1.1 s                  |
+| Decision model (`gpt-6-luna-decision`, default 0.8) | 9.2%                                     | 12.7%                                    | 0.2 s                  |
 
-Limited to the actions taken from the author's conversations, the model that generates text blocked 11.8% of the actions that should be allowed, and the decision model blocked 17.1%.
+Limited to the actions taken from the author's conversations, the model that generates text blocked 11.8% of the actions that should be allowed, and the decision model blocked 14.2%.
 
 The model that generates text blocks fewer actions that should be allowed, and the decision model is faster. The decision model returns the same probability for the same input, so its verdict on an action does not change from run to run. With the model that generates text, the verdict flipped for about one action in ten each time the same rules were applied.
-
-The threshold of 0.92 fits how GPT-6 Luna spreads its probabilities. Decision models spread them differently: Jev 1.13 Free often gives actions that should be allowed a probability between 0.6 and 0.9. On 300 actions sampled from the 2,299, Jev 1.13 Free blocked 81% of the actions that should be allowed at 0.92, 46% at 0.8 and 23% at 0.6.
 
 ## Requirements
 
