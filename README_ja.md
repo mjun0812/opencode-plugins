@@ -9,6 +9,7 @@ My [OpenCode](https://opencode.ai) plugins.
 | Plugin                                                   | 種類          | 説明                                                                                           |
 | -------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
 | [auto-mode](packages/auto-mode/README_ja.md)             | サーバー・TUI | ツールを実行してよいかを、Claude Codeのauto modeのように人への確認の代わりにモデルが判定する。 |
+| [sidechat](packages/sidechat/README_ja.md)               | TUI           | `/btw` で質問の履歴をたどり、`/side` で読み取り専用のパネルを開いて調査を続ける。              |
 | [subagent-status](packages/subagent-status/README_ja.md) | TUI           | 実行中のサブエージェントを入力欄の上に1つ1行で並べる。                                         |
 
 ![auto-modeが、頼まれていないforce pushを止めた画面](packages/auto-mode/images/screenshot.png)
