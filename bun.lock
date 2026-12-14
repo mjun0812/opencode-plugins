@@ -15,7 +15,7 @@
     },
     "packages/auto-mode": {
       "name": "@mjun0812/opencode-auto-mode",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "peerDependencies": {
         "@opencode/plugin": ">=2.4.0",
         "@opentui/core": ">=0.8.0",
@@ -31,7 +31,7 @@
     },
     "packages/sidechat": {
       "name": "@mjun0812/opencode-sidechat",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "peerDependencies": {
         "@opencode/plugin": ">=2.5.1",
         "@opentui/core": ">=0.8.0",
@@ -47,7 +47,7 @@
     },
     "packages/subagent-status": {
       "name": "@mjun0812/opencode-subagent-status",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "peerDependencies": {
         "@opencode/plugin": ">=2.4.0",
         "@opentui/core": ">=0.8.0",

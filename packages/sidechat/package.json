@@ -1,6 +1,6 @@
 {
   "name": "@mjun0812/opencode-sidechat",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OpenCode TUI plugin that adds question history and read-only side chats",
   "keywords": [
     "opencode",
