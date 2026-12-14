@@ -1,0 +1,47 @@
+{
+  "name": "@mjun0812/opencode-sidechat",
+  "version": "0.3.0",
+  "description": "OpenCode TUI plugin that adds question history and read-only side chats",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "sidechat",
+    "tui"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mjun0812/opencode-plugins.git",
+    "directory": "packages/sidechat"
+  },
+  "files": [
+    "tui.tsx",
+    "chat.ts",
+    "README.md",
+    "README_ja.md"
+  ],
+  "type": "module",
+  "exports": {
+    "./tui": "./tui.tsx"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.5.1",
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": {
+      "optional": true
+    },
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  }
+}
