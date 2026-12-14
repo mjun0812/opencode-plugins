@@ -1,7 +1,37 @@
 import { expect, test } from "bun:test";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { KeymapCommand } from "@opencode/plugin/tui/context";
-import { setup, type Views } from "./chat";
+import { reviewPermission, setup, type Views } from "./chat";
+
+test.each([
+  [true, "once"],
+  [false, "reject"],
+  [undefined, undefined],
+] as const)("review only the pending side request: %s", async (answer, decision) => {
+  const replies: unknown[] = [];
+  const request = {
+    sessionID: "child",
+    id: "request",
+    action: "grep",
+    resources: ["hello", "world"],
+  };
+  let message = "";
+  const ctx = {
+    client: { permission: { reply: async (input: unknown) => replies.push(input) } },
+    ui: {
+      dialog: {
+        confirm: async (options: { message: string }) => {
+          message = options.message;
+          return answer;
+        },
+      },
+    },
+  } as unknown as Plugin.Context;
+  await reviewPermission(ctx, request);
+  expect(message).toContain("hello");
+  expect(message).toContain("world");
+  expect(replies).toEqual(decision ? [{ sessionID: "child", requestID: "request", decision }] : []);
+});
 
 function fixture(answers: string[] = []) {
   let parent = "alpha";

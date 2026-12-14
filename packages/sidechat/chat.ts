@@ -194,6 +194,23 @@ export function setup(ctx: Plugin.Context, views: Views) {
   }
 }
 
+export async function reviewPermission(
+  ctx: Plugin.Context,
+  request: { sessionID: string; id: string; action: string; resources: string[]; message?: string },
+) {
+  const allow = await ctx.ui.dialog.confirm({
+    title: `Side chat: allow ${request.action}?`,
+    message: [request.message, ...request.resources].filter(Boolean).join("\n"),
+    label: { confirm: "Allow once", cancel: "Reject" },
+  });
+  if (allow === undefined) return;
+  await ctx.client.permission.reply({
+    sessionID: request.sessionID,
+    requestID: request.id,
+    decision: allow ? "once" : "reject",
+  });
+}
+
 function readActions(pattern: string) {
   // OpenCode のアクション名は * と ? によるワイルドカードを使える。
   const matcher = new RegExp(

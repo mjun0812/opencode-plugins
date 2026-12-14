@@ -1,6 +1,6 @@
 import { Plugin } from "@opencode/plugin/tui";
 import { createSignal, Show, For, createEffect } from "solid-js";
-import { PANEL, SIDE_PREFIX, setup, type Views } from "./chat";
+import { PANEL, SIDE_PREFIX, reviewPermission, setup, type Views } from "./chat";
 
 type Panel = Parameters<Views["panel"]>[0];
 
@@ -61,14 +61,25 @@ function SidePanel(props: {
 }) {
   const { ctx } = props;
   const messages = ctx.data.session.message;
+  const permissions = ctx.data.session.permission;
+  const pending = () => permissions.list(props.view.sessionID)?.[0];
+  const report = (error: unknown) =>
+    ctx.ui.toast.show({ message: String(error), variant: "error" });
   createEffect(() => {
-    void messages
-      .sync(props.view.sessionID)
-      .catch((error) => ctx.ui.toast.show({ message: String(error), variant: "error" }));
+    void messages.sync(props.view.sessionID).catch(report);
+    void permissions.sync(props.view.sessionID).catch(report);
   });
   ctx.keymap.layer(() => ({
     commands: [
-      { bind: "a", run: props.view.ask },
+      { bind: "a", enabled: !pending(), run: props.view.ask },
+      {
+        bind: "p",
+        enabled: !!pending(),
+        run: () => {
+          const request = pending();
+          if (request) return reviewPermission(ctx, request).catch(report);
+        },
+      },
       { bind: "d", run: props.view.discard },
       { bind: "escape", run: props.close },
     ],
@@ -107,7 +118,16 @@ function SidePanel(props: {
           )}
         </Show>
       </scrollbox>
-      <text fg={ctx.theme.text.muted}>a ask · d discard · esc close</text>
+      <Show
+        when={pending()}
+        fallback={<text fg={ctx.theme.text.muted}>a ask · d discard · esc close</text>}
+      >
+        {(request) => (
+          <text fg={ctx.theme.text.base}>
+            Approval needed: {request().action} · p review · d discard · esc close
+          </text>
+        )}
+      </Show>
     </box>
   );
 }

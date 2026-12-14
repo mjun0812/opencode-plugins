@@ -32,11 +32,12 @@ Use `/btw` alone to reopen the latest answer. If the history is empty, a prompt 
 
 Enter `/side Find the callers`. On first use, the plugin forks the parent session and sends the question only to the child. The first question asks the model to use the parent conversation as context without continuing the parent's work. The child can only use `read`, `glob`, and `grep`. After closing the panel, use `/side` to reopen the same conversation or `/side question` to ask a follow-up.
 
-| Key   | Action                                                                 |
-| ----- | ---------------------------------------------------------------------- |
-| `a`   | Enter a question                                                       |
-| `d`   | Confirm deletion of the child session. The next use creates a new fork |
-| `Esc` | Close the panel and keep the conversation                              |
+| Key   | Action                                                                   |
+| ----- | ------------------------------------------------------------------------ |
+| `a`   | Enter a question                                                         |
+| `p`   | Review a pending action and its targets, then allow it once or reject it |
+| `d`   | Confirm deletion of the child session. The next use creates a new fork   |
+| `Esc` | Close the panel and keep the conversation                                |
 
 Each question uses the read restrictions of the parent agent and session. If you switch agents, open `/side` and press `d` to discard the old chat before asking another question. If you delete the child session elsewhere, the next `/side` starts a new conversation.
 
