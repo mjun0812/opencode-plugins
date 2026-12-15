@@ -20,6 +20,9 @@ type Call = {
 };
 type Terminal = { id: string; sessionID: string; status: "running" | "exited" };
 
+// 本体が保存の完了後に反映する端末paneの状態を、画面に出た後の値として読むために待つ。
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
 function fixture(answers: string[] = []) {
   let parent = "alpha";
   let route = "session";
@@ -127,6 +130,7 @@ function fixture(answers: string[] = []) {
     keymap: {
       layer: (make: () => { commands: readonly KeymapCommand[] }) => (commands = make().commands),
       // 本体の terminal.toggle と同じく、表示中なら隠し、それ以外は親sessionの最後の端末を出す。
+      // 本体は隠した状態を保存の完了後に反映するので、反映までは表示中のままに見える。
       commands: () => [
         {
           id: "terminal.toggle",
@@ -138,7 +142,8 @@ function fixture(answers: string[] = []) {
       dispatch: (id: string) => {
         calls.push({ method: "dispatch", id });
         if (id !== "terminal.toggle") return;
-        shown = shown ? undefined : terminals.filter((t) => t.sessionID === parent).at(-1)?.id;
+        if (shown) setTimeout(() => (shown = undefined));
+        else shown = terminals.filter((t) => t.sessionID === parent).at(-1)?.id;
       },
     },
     ui: {
@@ -155,6 +160,7 @@ function fixture(answers: string[] = []) {
     const command = commands.find((c) => c.slash?.name === name);
     expect(command).toBeDefined();
     await command!.run(text);
+    await settle();
   }
   return {
     calls,
@@ -289,20 +295,23 @@ test.each([
   );
 });
 
-test("reopening a running last terminal only shows it again", async () => {
-  const f = fixture();
-  await f.side();
-  f.hideTerminal();
-  const before = f.calls.length;
-  await f.side();
-  const after = f.calls.slice(before).map((c) => c.method);
-  expect(after).not.toContain("fork");
-  expect(after).not.toContain("pty.create");
-  expect(after).not.toContain("pty.remove");
-  expect(after).toContain("dispatch");
-  expect(f.shown).toBe("pty1");
-  expect(f.terminals.map((t) => t.id)).toEqual(["pty1"]);
-});
+test.each(["hidden", "shown"])(
+  "reopening a running last terminal while %s only shows it again",
+  async (pane) => {
+    const f = fixture();
+    await f.side();
+    if (pane === "hidden") f.hideTerminal();
+    const before = f.calls.length;
+    await f.side();
+    const after = f.calls.slice(before).map((c) => c.method);
+    expect(after).not.toContain("fork");
+    expect(after).not.toContain("pty.create");
+    expect(after).not.toContain("pty.remove");
+    expect(after).toContain("dispatch");
+    expect(f.shown).toBe("pty1");
+    expect(f.terminals.map((t) => t.id)).toEqual(["pty1"]);
+  },
+);
 
 test.each(["exited", "not last"])(
   "reopening replaces a terminal that is %s but keeps the fork",
@@ -359,23 +368,31 @@ test("a fork deleted elsewhere is replaced on the next side", async () => {
   expect(f.toasts).toEqual([]);
 });
 
-test("s moves the shown pair into the fork instructions and shows the terminal", async () => {
-  const f = fixture();
-  await f.btw("first");
-  await f.btw("second");
-  f.dialog.previous();
-  await f.dialog.side();
-  const instructions = f.of("instructions.put");
-  expect(instructions.length).toBeGreaterThan(0);
-  expect(instructions.every((c) => c.sessionID === "child1")).toBe(true);
-  const context = instructions.find((c) => /reference/i.test(String(c.value)))!;
-  const pair = instructions.find((c) => String(c.value).includes("first"))!;
-  expect(pair.key).not.toBe(context.key);
-  expect(pair.value).toContain("reply1!");
-  expect(pair.value).not.toContain("second");
-  expect(f.of("prompt")).toEqual([]);
-  expect(f.shown).toBe("pty1");
-});
+test.each(["hidden", "shown"])(
+  "s moves the shown pair into the fork instructions and shows the terminal while the pane is %s",
+  async (pane) => {
+    const f = fixture();
+    if (pane === "shown") {
+      f.openTerminal("shell");
+      f.showTerminal("shell");
+    }
+    await f.btw("first");
+    await f.btw("second");
+    f.dialog.previous();
+    await f.dialog.side();
+    await settle();
+    const instructions = f.of("instructions.put");
+    expect(instructions.length).toBeGreaterThan(0);
+    expect(instructions.every((c) => c.sessionID === "child1")).toBe(true);
+    const context = instructions.find((c) => /reference/i.test(String(c.value)))!;
+    const pair = instructions.find((c) => String(c.value).includes("first"))!;
+    expect(pair.key).not.toBe(context.key);
+    expect(pair.value).toContain("reply1!");
+    expect(pair.value).not.toContain("second");
+    expect(f.of("prompt")).toEqual([]);
+    expect(f.shown).toBe("pty1");
+  },
+);
 
 test("restrictions are reapplied from the parent on each side", async () => {
   const f = fixture();

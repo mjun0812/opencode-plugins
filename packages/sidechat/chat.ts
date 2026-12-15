@@ -137,9 +137,17 @@ export function setup(ctx: Plugin.Context, views: Views) {
     chat.child = fork.id;
     if (current() !== parent) return;
     // 本体の端末paneの表示状態を読むAPIが無いので、terminal.toggle のtitleで判断する。
-    const toggle = ctx.keymap.commands().find((command) => command.id === "terminal.toggle");
-    if (!toggle) throw new Error("Could not open the terminal pane");
-    if (toggle.title === "Hide terminal pane") ctx.keymap.dispatch("terminal.toggle");
+    const title = () =>
+      ctx.keymap.commands().find((command) => command.id === "terminal.toggle")?.title;
+    if (!title()) throw new Error("Could not open the terminal pane");
+    if (title() === "Hide terminal pane") {
+      ctx.keymap.dispatch("terminal.toggle");
+      // 本体は隠した状態を保存の完了後に反映する。反映前に続けると、2回目も隠す側に入る。
+      for (let waited = 0; title() === "Hide terminal pane"; waited += 10) {
+        if (waited >= 2_000) throw new Error("Could not open the terminal pane");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
     ctx.keymap.dispatch("terminal.toggle");
   }
 
