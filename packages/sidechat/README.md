@@ -2,7 +2,7 @@
 
 [日本語README](README_ja.md)
 
-An OpenCode TUI plugin for asking questions without adding messages to your main conversation. It adds history to the built-in `/btw` command. Press `s` to take a question and its answer into a separate panel for further investigation.
+An OpenCode TUI plugin for asking questions without adding messages to your main conversation. It adds history to the built-in `/btw` command. For further investigation, `/side` opens a read-only OpenCode on a fork of the conversation in the terminal pane on the right.
 
 ## Installation
 
@@ -20,25 +20,22 @@ Open a session and enter `/btw What does this function return?`. The plugin asks
 
 Use `/btw` alone to reopen the latest answer. If the history is empty, a prompt opens instead.
 
-| Key       | Action                                                                                         |
-| --------- | ---------------------------------------------------------------------------------------------- |
-| `←` / `→` | Browse previous and next answers                                                               |
-| `c`       | Copy the answer (requires a terminal with OSC 52 support)                                      |
-| `x`       | Clear question history for this session                                                        |
-| `s`       | Show the current question and answer in the side panel and include them with the next question |
-| `Esc`     | Close                                                                                          |
+| Key       | Action                                                                           |
+| --------- | -------------------------------------------------------------------------------- |
+| `←` / `→` | Browse previous and next answers                                                 |
+| `c`       | Copy the answer (requires a terminal with OSC 52 support)                        |
+| `x`       | Clear question history for this session                                          |
+| `s`       | Pass the current question and answer to the side chat and open the terminal pane |
+| `Esc`     | Close                                                                            |
 
 ### `/side`
 
-Enter `/side Find the callers`. On first use, the plugin forks the parent session and sends the question only to the child. The first question asks the model to use the parent conversation as context without continuing the parent's work. The child can only use `read`, `glob`, and `grep`. After closing the panel, use `/side` to reopen the same conversation or `/side question` to ask a follow-up.
+Enter `/side`. On first use, the plugin forks the parent session and starts OpenCode on the fork in the terminal pane on the right of the parent session. The terminal pane appears in the same place as the one opened with the built-in `/terminal`. In the nested OpenCode, you ask questions in the same prompt as the main one, and tool output and approval requests work the same way.
 
-| Key   | Action                                                                   |
-| ----- | ------------------------------------------------------------------------ |
-| `a`   | Enter a question                                                         |
-| `p`   | Review a pending action and its targets, then allow it once or reject it |
-| `d`   | Confirm deletion of the child session. The next use creates a new fork   |
-| `Esc` | Close the panel and keep the conversation                                |
+The fork is instructed to use the parent conversation as context without continuing the parent's work. The fork can only use `read`, `glob`, and `grep`, and cannot read `.env` files. Edits and shell commands are rejected.
 
-Each question uses the read restrictions of the parent agent and session. If you switch agents, open `/side` and press `d` to discard the old chat before asking another question. If you delete the child session elsewhere, the next `/side` starts a new conversation.
+Add a question, as in `/side Find the callers`, to send it to the fork before the terminal pane opens. After you hide the terminal pane, `/side` shows the same terminal again. If you exited the nested OpenCode or opened another terminal afterward, the plugin starts OpenCode on the same fork in a new terminal.
 
-The TUI keeps question history and child session links in memory for each parent. Exiting the TUI drops those links, but OpenCode retains any child sessions you did not discard.
+Each `/side` applies the read restrictions of the parent agent and session to the fork. If you switch agents or delete the fork elsewhere, the next `/side` creates a new fork.
+
+The TUI keeps fork and terminal links in memory for each parent. Exiting the TUI drops those links, and the next `/side` creates a new fork. OpenCode retains the forked sessions.

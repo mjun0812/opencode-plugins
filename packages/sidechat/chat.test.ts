@@ -1,124 +1,186 @@
 import { expect, test } from "bun:test";
 import type { Plugin } from "@opencode/plugin/tui";
 import type { KeymapCommand } from "@opencode/plugin/tui/context";
-import { reviewPermission, setup, type Views } from "./chat";
+import { setup, type Views } from "./chat";
 
-test.each([
-  [true, "once"],
-  [false, "reject"],
-  [undefined, undefined],
-] as const)("review only the pending side request: %s", async (answer, decision) => {
-  const replies: unknown[] = [];
-  const request = {
-    sessionID: "child",
-    id: "request",
-    action: "grep",
-    resources: ["hello", "world"],
-  };
-  let message = "";
-  const ctx = {
-    client: { permission: { reply: async (input: unknown) => replies.push(input) } },
-    ui: {
-      dialog: {
-        confirm: async (options: { message: string }) => {
-          message = options.message;
-          return answer;
-        },
-      },
-    },
-  } as unknown as Plugin.Context;
-  await reviewPermission(ctx, request);
-  expect(message).toContain("hello");
-  expect(message).toContain("world");
-  expect(replies).toEqual(decision ? [{ sessionID: "child", requestID: "request", decision }] : []);
-});
+type Rule = { action: string; resource: string; effect: string };
+type Call = {
+  method: string;
+  sessionID?: string;
+  prompt?: string;
+  text?: string;
+  permissions?: Rule[];
+  key?: string;
+  value?: unknown;
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  ptyID?: string;
+  id?: string;
+};
+type Terminal = { id: string; sessionID: string; status: "running" | "exited" };
 
 function fixture(answers: string[] = []) {
   let parent = "alpha";
+  let route = "session";
   let agent = "build";
   let commands: readonly KeymapCommand[] = [];
   let dialog!: Parameters<Views["history"]>[0];
-  let panel!: Parameters<Views["panel"]>[0];
-  let opened = false;
   let input = "";
   let failure = "";
-  const errors: string[] = [];
-  const copies: string[] = [];
-  const calls: {
-    method: string;
-    sessionID: string;
-    prompt?: string;
-    text?: string;
-    permissions?: { action: string; effect: string; resource: string }[];
-  }[] = [];
+  let shown: string | undefined;
   let forks = 0;
+  let ptys = 0;
+  const toasts: { message: string; variant: string }[] = [];
+  const copies: string[] = [];
+  const calls: Call[] = [];
   const deleted = new Set<string>();
-  const agentRules = [{ action: "*", resource: "*", effect: "allow" }];
-  const parentRules: typeof agentRules = [];
-  const session = Object.fromEntries(
-    ["generate", "get", "fork", "update", "prompt", "remove"].map((method) => [
-      method,
-      async (request: { sessionID: string }) => {
-        if (deleted.has(request.sessionID))
-          throw Object.assign(new Error("Session not found"), {
-            _tag: "SessionNotFoundError",
-            sessionID: request.sessionID,
-          });
-        if (method === "get")
-          return {
-            id: request.sessionID,
-            agent: request.sessionID === parent ? agent : "build",
-            permissions: parentRules,
-          };
-        calls.push({ method, ...request });
-        if (failure === method) throw new Error(method);
-        if (method === "fork") return { id: `child${++forks}`, agent: "build" };
-        if (method === "generate") return { text: answers.shift() ?? `reply${calls.length}!` };
-        return { id: `message${calls.length}` };
-      },
-    ]),
-  );
+  const forkAgents = new Map<string, string>();
+  const terminals: Terminal[] = [];
+  const agentRules: Rule[] = [{ action: "*", resource: "*", effect: "allow" }];
+  const parentRules: Rule[] = [];
+  function record(method: string, request: object) {
+    calls.push({ method, ...request });
+    if (failure === method) throw new Error(method);
+  }
+  function exists(sessionID: string) {
+    if (deleted.has(sessionID))
+      throw Object.assign(new Error("Session not found"), {
+        _tag: "SessionNotFoundError",
+        sessionID,
+      });
+  }
+  const session = {
+    get: async ({ sessionID }: { sessionID: string }) => {
+      exists(sessionID);
+      return {
+        id: sessionID,
+        agent: forkAgents.get(sessionID) ?? agent,
+        permissions: parentRules,
+        location: { directory: `/work/${sessionID}` },
+      };
+    },
+    fork: async (request: { sessionID: string }) => {
+      record("fork", request);
+      const id = `child${++forks}`;
+      forkAgents.set(id, agent);
+      return { id, agent };
+    },
+    update: async (request: { sessionID: string }) => {
+      exists(request.sessionID);
+      record("update", request);
+    },
+    prompt: async (request: { sessionID: string }) => {
+      exists(request.sessionID);
+      record("prompt", request);
+      return { id: `message${calls.length}` };
+    },
+    remove: async (request: { sessionID: string }) => {
+      exists(request.sessionID);
+      record("remove", request);
+      deleted.add(request.sessionID);
+    },
+    generate: async (request: { sessionID: string }) => {
+      record("generate", request);
+      return { text: answers.shift() ?? `reply${calls.length}!` };
+    },
+  };
+  const persistentPty = {
+    list: async ({ sessionID }: { sessionID: string }) =>
+      terminals.filter((t) => t.sessionID === sessionID),
+    create: async (request: { sessionID: string }) => {
+      record("pty.create", request);
+      const terminal: Terminal = {
+        id: `pty${++ptys}`,
+        sessionID: request.sessionID,
+        status: "running",
+      };
+      terminals.push(terminal);
+      return terminal;
+    },
+    remove: async (request: { ptyID: string }) => {
+      record("pty.remove", request);
+      const index = terminals.findIndex((t) => t.id === request.ptyID);
+      if (index < 0) throw new Error("PTY not found");
+      terminals.splice(index, 1);
+    },
+  };
   const ctx = {
-    client: { session, agent: { get: async () => ({ data: { permissions: agentRules } }) } },
+    client: {
+      session,
+      agent: { get: async () => ({ data: { permissions: agentRules } }) },
+      experimental: {
+        persistentPty,
+        session: {
+          instructions: {
+            entry: {
+              put: async (request: { sessionID: string }) => {
+                exists(request.sessionID);
+                record("instructions.put", request);
+              },
+            },
+          },
+        },
+      },
+    },
     renderer: { copyToClipboardOSC52: (text: string) => !!copies.push(text) },
     keymap: {
       layer: (make: () => { commands: readonly KeymapCommand[] }) => (commands = make().commands),
+      // 本体の terminal.toggle と同じく、表示中なら隠し、それ以外は親sessionの最後の端末を出す。
+      commands: () => [
+        {
+          id: "terminal.toggle",
+          title: shown ? "Hide terminal pane" : "Show terminal pane",
+          run: () => {},
+        },
+        ...commands,
+      ],
+      dispatch: (id: string) => {
+        calls.push({ method: "dispatch", id });
+        if (id !== "terminal.toggle") return;
+        shown = shown ? undefined : terminals.filter((t) => t.sessionID === parent).at(-1)?.id;
+      },
     },
     ui: {
-      router: { current: () => ({ type: "session", sessionID: parent }) },
-      toast: { show: ({ message }: { message: string }) => errors.push(message) },
-      dialog: { prompt: async () => input, clear: () => {}, confirm: async () => true },
-      panel: { open: () => (opened = true), close: () => (opened = false) },
+      router: {
+        current: () =>
+          route === "session" ? { type: "session", sessionID: parent } : { type: route },
+      },
+      toast: { show: (toast: { message: string; variant: string }) => toasts.push(toast) },
+      dialog: { prompt: async () => input, clear: () => {} },
     },
   } as unknown as Plugin.Context;
-  const views: Views = { history: (value) => (dialog = value), panel: (value) => (panel = value) };
-  setup(ctx, views);
+  setup(ctx, { history: (value) => (dialog = value) });
   async function run(name: string, text?: string) {
     const command = commands.find((c) => c.slash?.name === name);
     expect(command).toBeDefined();
     await command!.run(text);
   }
   return {
+    calls,
+    toasts,
+    terminals,
     deleted,
-    switchAgent: (name: string) => (agent = name),
     agentRules,
     parentRules,
-    calls,
-    errors,
     copies,
+    of: (method: string) => calls.filter((c) => c.method === method),
     btw: (q?: string) => run("btw", q),
     side: (q?: string) => run("side", q),
     get dialog() {
       return dialog;
     },
-    get panel() {
-      return panel;
+    get shown() {
+      return shown;
     },
-    get opened() {
-      return opened;
+    openTerminal(id: string) {
+      terminals.push({ id, sessionID: parent, status: "running" });
     },
-    close: ctx.ui.panel.close,
+    showTerminal: (id: string) => (shown = id),
+    hideTerminal: () => (shown = undefined),
+    switchAgent: (name: string) => (agent = name),
     switch: (id: string) => (parent = id),
+    leave: () => (route = "home"),
     input: (s: string) => (input = s),
     fail: (s: string) => (failure = s),
   };
@@ -150,7 +212,7 @@ test.each(["", " \n\t"])("empty answer %j allows a clean retry", async (empty) =
   const f = fixture([empty, "ok"]);
   await f.btw("check files");
   expect(f.dialog).toBeUndefined();
-  expect(f.errors[0]).toMatch(/try again|retry/i);
+  expect(f.toasts[0].message).toMatch(/try again|retry/i);
   await f.btw("retry");
   expect(f.dialog.position).toBe("1/1");
   expect(f.dialog.entry).toEqual({ question: "retry", answer: "ok" });
@@ -177,37 +239,156 @@ test("browse copy clear and prompt again", async () => {
   expect(f.calls[2].prompt).not.toContain("second");
 });
 
-test("read only fork precedes child prompt", async () => {
+test("side forks the parent with read-only rules and the reference instruction", async () => {
   const f = fixture();
-  await f.side("investigate");
-  expect(f.calls.map((c) => [c.method, c.sessionID])).toEqual([
-    ["fork", "alpha"],
-    ["update", "child1"],
-    ["prompt", "child1"],
-  ]);
-  const rules = f.calls[1].permissions!;
+  await f.side();
+  expect(f.of("fork").map((c) => c.sessionID)).toEqual(["alpha"]);
+  const update = f.of("update");
+  expect(update.map((c) => c.sessionID)).toEqual(["child1"]);
+  const rules = update[0].permissions!;
   for (const action of ["edit", "shell", "subagent", "unknown_tool", "read", "grep", "glob"]) {
     expect(
       rules.findLast((r) => [action, "*"].includes(r.action) && r.resource === "*")?.effect,
     ).toBe(["read", "grep", "glob"].includes(action) ? "allow" : "deny");
   }
-  expect(f.calls[2].text).toContain("investigate");
-  expect(f.calls[2].text).toMatch(/parent conversation.*reference/i);
-  expect(f.calls[2].text).toMatch(/do not continue/i);
-  expect(f.opened).toBe(true);
+  expect(rules.findLast((r) => r.action === "read" && r.resource === "*.env")?.effect).toBe("deny");
+  const instructions = f.of("instructions.put");
+  expect(instructions.map((c) => c.sessionID)).toEqual(["child1"]);
+  expect(instructions[0].value).toMatch(/parent conversation.*reference/i);
+  expect(instructions[0].value).toMatch(/do not continue/i);
+  expect(f.toasts).toEqual([]);
 });
 
-test("respect configured and session-specific restrictions on each side prompt", async () => {
+test("side opens the fork with OpenCode in a terminal of the parent session", async () => {
+  const f = fixture();
+  await f.side();
+  expect(f.of("pty.create")).toEqual([
+    expect.objectContaining({
+      sessionID: "alpha",
+      command: process.execPath,
+      args: ["--session", "child1"],
+      cwd: "/work/alpha",
+    }),
+  ]);
+});
+
+test.each([
+  ["Show terminal pane", undefined, 1],
+  ["Hide terminal pane", "shell", 2],
+] as const)("side shows its terminal when the toggle reads %s", async (_, visible, times) => {
+  const f = fixture();
+  if (visible) {
+    f.openTerminal(visible);
+    f.showTerminal(visible);
+  }
+  await f.side();
+  expect(f.of("dispatch").map((c) => c.id)).toEqual(Array(times).fill("terminal.toggle"));
+  expect(f.shown).toBe("pty1");
+  expect(f.calls.findIndex((c) => c.method === "pty.create")).toBeLessThan(
+    f.calls.findIndex((c) => c.method === "dispatch"),
+  );
+});
+
+test("reopening a running last terminal only shows it again", async () => {
+  const f = fixture();
+  await f.side();
+  f.hideTerminal();
+  const before = f.calls.length;
+  await f.side();
+  const after = f.calls.slice(before).map((c) => c.method);
+  expect(after).not.toContain("fork");
+  expect(after).not.toContain("pty.create");
+  expect(after).not.toContain("pty.remove");
+  expect(after).toContain("dispatch");
+  expect(f.shown).toBe("pty1");
+  expect(f.terminals.map((t) => t.id)).toEqual(["pty1"]);
+});
+
+test.each(["exited", "not last"])(
+  "reopening replaces a terminal that is %s but keeps the fork",
+  async (state) => {
+    const f = fixture();
+    await f.side();
+    if (state === "exited") f.terminals[0].status = "exited";
+    else f.openTerminal("shell");
+    await f.side();
+    expect(f.of("fork")).toHaveLength(1);
+    expect(f.of("pty.remove").map((c) => c.ptyID)).toEqual(["pty1"]);
+    expect(f.of("pty.create").map((c) => c.args)).toEqual([
+      ["--session", "child1"],
+      ["--session", "child1"],
+    ]);
+    expect(f.terminals.map((t) => t.id).at(-1)).toBe("pty2");
+    expect(f.shown).toBe("pty2");
+    expect(f.toasts).toEqual([]);
+  },
+);
+
+test("side with a question sends it unchanged before showing the terminal", async () => {
+  const f = fixture();
+  await f.side("investigate");
+  expect(f.of("prompt")).toEqual([
+    expect.objectContaining({ sessionID: "child1", text: "investigate" }),
+  ]);
+  expect(f.calls.findIndex((c) => c.method === "prompt")).toBeLessThan(
+    f.calls.findIndex((c) => c.method === "dispatch"),
+  );
+  expect(f.shown).toBe("pty1");
+});
+
+test("an agent change starts a new fork in a new terminal", async () => {
+  const f = fixture();
+  await f.side();
+  f.switchAgent("plan");
+  await f.side();
+  expect(f.of("fork")).toHaveLength(2);
+  expect(f.of("pty.create").at(-1)!.args).toEqual(["--session", "child2"]);
+  expect(f.of("update").at(-1)!.sessionID).toBe("child2");
+  expect(f.shown).toBe(f.terminals.at(-1)!.id);
+  expect(f.toasts).toEqual([]);
+});
+
+test("a fork deleted elsewhere is replaced on the next side", async () => {
+  const f = fixture();
+  await f.side();
+  f.deleted.add("child1");
+  await f.side("again");
+  expect(f.of("fork")).toHaveLength(2);
+  expect(f.of("prompt").map((c) => c.sessionID)).toEqual(["child2"]);
+  expect(f.of("pty.create").at(-1)!.args).toEqual(["--session", "child2"]);
+  expect(f.toasts).toEqual([]);
+});
+
+test("s moves the shown pair into the fork instructions and shows the terminal", async () => {
+  const f = fixture();
+  await f.btw("first");
+  await f.btw("second");
+  f.dialog.previous();
+  await f.dialog.side();
+  const instructions = f.of("instructions.put");
+  expect(instructions.length).toBeGreaterThan(0);
+  expect(instructions.every((c) => c.sessionID === "child1")).toBe(true);
+  const context = instructions.find((c) => /reference/i.test(String(c.value)))!;
+  const pair = instructions.find((c) => String(c.value).includes("first"))!;
+  expect(pair.key).not.toBe(context.key);
+  expect(pair.value).toContain("reply1!");
+  expect(pair.value).not.toContain("second");
+  expect(f.of("prompt")).toEqual([]);
+  expect(f.shown).toBe("pty1");
+});
+
+test("restrictions are reapplied from the parent on each side", async () => {
   const f = fixture();
   f.agentRules.push(
     { action: "read", resource: "*.pem", effect: "deny" },
     { action: "gr?p", resource: "*", effect: "ask" },
   );
   f.parentRules.push({ action: "glob", resource: "*", effect: "deny" });
-  await f.side("inspect");
+  await f.side();
   function decision(action: string, resource: string) {
-    return f.calls
-      .findLast((c) => c.method === "update")!
+    return f
+      .of("update")
+      .at(-1)!
       .permissions!.findLast(
         (r) => [action, "*"].includes(r.action) && [resource, "*"].includes(r.resource),
       )?.effect;
@@ -217,114 +398,49 @@ test("respect configured and session-specific restrictions on each side prompt",
   expect(decision("grep", "*")).toBe("ask");
   expect(decision("glob", "*")).toBe("deny");
   f.agentRules.push({ action: "read", resource: "*", effect: "ask" });
-  await f.side("again");
+  await f.side();
+  expect(f.of("update").map((c) => c.sessionID)).toEqual(["child1", "child1"]);
   expect(decision("read", "notes.md")).toBe("ask");
 });
 
-test("do not apply a different agent's rules to an existing chat", async () => {
+test("side outside a session warns without forking or opening a terminal", async () => {
   const f = fixture();
-  await f.side("one");
-  f.close();
-  f.switchAgent("plan");
-  await f.side("two");
-  expect(f.calls.filter((c) => c.method === "prompt")).toHaveLength(1);
-  expect(f.errors[0]).toContain("agent changed");
+  f.leave();
+  await f.side("question");
+  expect(f.toasts).toEqual([expect.objectContaining({ variant: "warning" })]);
+  expect(f.of("fork")).toEqual([]);
+  expect(f.of("pty.create")).toEqual([]);
+});
+
+test("a failed terminal reports an error and removes the new fork", async () => {
+  const f = fixture();
+  f.fail("pty.create");
   await f.side();
-  expect(f.opened).toBe(true);
-  await f.panel.discard();
-  expect(f.opened).toBe(false);
-});
-
-test("recover a deleted fork on reopen, follow-up and discard", async () => {
-  const f = fixture();
-  await f.side("one");
-  f.deleted.add("child1");
-  await f.side("two");
-  expect(f.calls.at(-1)!.sessionID).toBe("child2");
-  f.deleted.add("child2");
-  f.input("three");
-  await f.panel.ask();
-  expect(f.calls.at(-1)!.sessionID).toBe("child3");
-  f.deleted.add("child3");
-  await f.panel.discard();
-  expect(f.opened).toBe(false);
+  expect(f.toasts).toEqual([expect.objectContaining({ variant: "error" })]);
+  expect(f.of("remove").map((c) => c.sessionID)).toEqual(["child1"]);
+  expect(f.of("dispatch")).toEqual([]);
+  f.fail("");
   await f.side();
-  expect(f.panel.sessionID).toBe("child4");
-  expect(f.errors).toEqual([]);
+  expect(f.of("pty.create").at(-1)!.args).toEqual(["--session", "child2"]);
+  expect(f.shown).toBe("pty1");
 });
 
-test("reopen and follow up in the same panel", async () => {
-  const f = fixture();
-  await f.side("one");
-  f.close();
-  await f.side();
-  expect(f.opened).toBe(true);
-  expect(f.panel.sessionID).toBe("child1");
-  f.input("two");
-  await f.panel.ask();
-  expect(f.calls.filter((c) => c.method === "prompt").map((c) => [c.sessionID, c.text])).toEqual([
-    ["child1", expect.stringMatching(/reference.*\n\none$/i)],
-    ["child1", "two"],
-  ]);
-});
-
-test("transfer the selected pair into the panel and next prompt", async () => {
-  const f = fixture();
-  await f.btw("first");
-  await f.btw("second");
-  f.dialog.previous();
-  await f.dialog.side();
-  expect(f.opened).toBe(true);
-  expect(f.panel.entry).toEqual({ question: "first", answer: "reply1!" });
-  expect(f.calls.some((c) => c.method === "prompt")).toBe(false);
-  await f.side("more");
-  const text = f.calls.at(-1)!.text!;
-  expect(text).toMatch(/parent conversation.*reference/i);
-  for (const part of ["first", "reply1!", "more"]) expect(text).toContain(part);
-  expect(text).not.toContain("second");
-  await f.side("again");
-  expect(f.calls.at(-1)!.text).toBe("again");
-});
-
-test("discard only the child and start fresh", async () => {
-  const f = fixture();
-  await f.side("one");
-  await f.panel.discard();
-  expect(f.opened).toBe(false);
-  expect(f.calls.filter((c) => c.method === "remove").map((c) => c.sessionID)).toEqual(["child1"]);
-  await f.side("new");
-  expect(f.calls.at(-1)!.sessionID).toBe("child2");
-});
-
-test("isolate parents and retry failed operations", async () => {
+test("parents keep separate history and forks", async () => {
   const f = fixture();
   await f.btw("private");
   await f.side("one");
   f.switch("beta");
-  f.fail("generate");
-  await f.btw("lost");
-  f.fail("");
   await f.btw("public");
-  expect(f.calls.at(-1)!.prompt).not.toMatch(/private|lost/);
-  f.fail("update");
-  await f.side("blocked");
-  expect(f.calls.filter((c) => c.method === "prompt")).toHaveLength(1);
-  f.fail("prompt");
-  await f.side("retry");
-  f.fail("");
-  await f.side("success");
-  expect(f.calls.at(-1)!.text).toContain("success");
-  expect(f.calls.at(-1)!.sessionID).not.toBe("child1");
-  f.fail("remove");
-  await f.panel.discard();
-  expect(f.opened).toBe(true);
-  f.fail("");
-  await f.panel.discard();
-  expect(f.opened).toBe(false);
-  expect(f.errors.length).toBeGreaterThanOrEqual(4);
+  expect(f.of("generate").at(-1)!.prompt).not.toContain("private");
+  await f.side("two");
+  expect(f.of("fork").map((c) => c.sessionID)).toEqual(["alpha", "beta"]);
+  expect(f.of("pty.create").at(-1)).toEqual(
+    expect.objectContaining({ sessionID: "beta", args: ["--session", "child2"] }),
+  );
   f.switch("alpha");
   await f.btw();
   expect(f.dialog.entry.question).toBe("private");
-  await f.side("two");
-  expect(f.calls.at(-1)!.sessionID).toBe("child1");
+  await f.side("three");
+  expect(f.of("prompt").at(-1)!.sessionID).toBe("child1");
+  expect(f.of("fork")).toHaveLength(2);
 });
