@@ -162,9 +162,10 @@ export default Plugin.define({
       }));
     }
 
-    // ホーム画面と、まだモードが書かれていないsessionでは既定のモードを出す。色はClaude Codeに合わせる
+    // ホーム画面と、まだモードが書かれていないsessionでは既定のモードを出す。色はClaude Codeに合わせる。
+    // footerの右側は実行中の表示やshellのjob数で伸び縮みするので、左端に置き、縮めずに位置と1行を保つ
     const stopSlot = ui.slot({
-      append: "prompt.footer.status",
+      prepend: "prompt.footer.status",
       render: (input) => {
         const mode = () =>
           (input.sessionID &&
@@ -174,6 +175,7 @@ export default Plugin.define({
           <Show when={mode()}>
             {(current) => (
               <text
+                flexShrink={0}
                 fg={
                   {
                     ask: theme.text.muted,

@@ -20,7 +20,7 @@ The plugin has both a server part and a TUI part, so it is registered in `plugin
 
 ### Modes
 
-There are three modes, shown in color below the composer.
+There are three modes, shown in color at the left end below the composer. The label stays in place when the running indicator or the shell job count appears.
 
 | Mode   | Label                | Actions that need confirmation                                                     |
 | ------ | -------------------- | ---------------------------------------------------------------------------------- |
