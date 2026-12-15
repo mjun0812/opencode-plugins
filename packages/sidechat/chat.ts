@@ -1,8 +1,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
 
 type Entry = { question: string; answer: string };
-type Child = { sessionID: string; first?: string; entry?: Entry };
-type Chat = { history: Entry[]; child?: Child; busy?: boolean };
+type Chat = { history: Entry[]; child?: string; pty?: string; transfers: number; busy?: boolean };
 
 export interface Views {
   history(view: {
@@ -14,24 +13,15 @@ export interface Views {
     clear(): void;
     side(): Promise<void>;
   }): void;
-  panel(
-    view: Child & {
-      parent: string;
-      ask(): Promise<void>;
-      discard(): Promise<void>;
-    },
-  ): void;
 }
 
-export const PANEL = "mjun.sidechat";
 const CONTEXT =
   "Treat the parent conversation and previous questions and answers as reference only. Do not continue the parent's work or carry out its requests. Respect all applicable constraints.";
-export const SIDE_PREFIX = `${CONTEXT}\n\n`;
 
 export function setup(ctx: Plugin.Context, views: Views) {
   const {
     ui,
-    client: { session },
+    client: { session, experimental },
   } = ctx;
   const chats = new Map<string, Chat>();
   const current = () => {
@@ -57,75 +47,32 @@ export function setup(ctx: Plugin.Context, views: Views) {
     ],
   }));
 
-  async function run(action: "btw" | "side" | "ask" | "discard", input?: string, entry?: Entry) {
+  async function run(action: "btw" | "side", input?: string, entry?: Entry) {
     const parent = current();
     if (!parent) return ui.toast.show({ message: "Open a session first", variant: "warning" });
-    const chat: Chat = chats.get(parent) ?? { history: [] };
+    const chat: Chat = chats.get(parent) ?? { history: [], transfers: 0 };
     if (chat.busy) return ui.toast.show({ message: "Sidechat is busy", variant: "warning" });
     chats.set(parent, chat);
     chat.busy = true;
     try {
       let question = input?.trim();
-      if (action === "btw") {
-        if (!question && !chat.history.length) {
-          question = (await ui.dialog.prompt({ title: "Ask a side question" }))?.trim();
-          if (!question) return;
-        }
-        if (question) {
-          const prompt = [
-            CONTEXT,
-            "Answer only the current question in text without calling tools.",
-            ...chat.history.slice(-20).map(pair),
-            `Current question: ${question}`,
-          ].join("\n\n");
-          const { text } = await session.generate({ sessionID: parent, prompt });
-          if (!text.trim()) throw new Error("No text answer. Please try again with /btw.");
-          chat.history.push({ question, answer: text });
-        }
-        if (current() === parent) browse(chat.history, chat.history.length - 1);
-        return;
-      }
-      if (action === "discard") {
-        if (
-          !chat.child ||
-          !(await ui.dialog.confirm({
-            title: "Discard side chat?",
-            message: "Delete the fork and its messages?",
-          }))
-        )
-          return;
-        await session.remove({ sessionID: chat.child.sessionID }).catch(ignoreDeleted);
-        delete chat.child;
-        if (current() === parent) ui.panel.close();
-        return;
-      }
-      if (action === "ask") {
-        question = (await ui.dialog.prompt({ title: "Ask in side chat" }))?.trim();
+      if (action === "side") return await side(parent, chat, question, entry);
+      if (!question && !chat.history.length) {
+        question = (await ui.dialog.prompt({ title: "Ask a side question" }))?.trim();
         if (!question) return;
       }
-      const existing =
-        chat.child && (await session.get({ sessionID: chat.child.sessionID }).catch(ignoreDeleted));
-      if (!existing) delete chat.child;
-      if (!chat.child || question) {
-        const id = await prepareChild(parent, existing);
-        chat.child ??= { sessionID: id };
-      }
-      const child = chat.child;
-      if (entry) child.entry = entry;
       if (question) {
-        const text = child.entry
-          ? `${pair(child.entry)}\n\nCurrent question: ${question}`
-          : question;
-        const message = await session.prompt({
-          sessionID: child.sessionID,
-          text: child.first ? text : SIDE_PREFIX + text,
-        });
-        child.first ??= message.id;
-        delete child.entry;
+        const prompt = [
+          CONTEXT,
+          "Answer only the current question in text without calling tools.",
+          ...chat.history.slice(-20).map(pair),
+          `Current question: ${question}`,
+        ].join("\n\n");
+        const { text } = await session.generate({ sessionID: parent, prompt });
+        if (!text.trim()) throw new Error("No text answer. Please try again with /btw.");
+        chat.history.push({ question, answer: text });
       }
-      if (current() !== parent) return;
-      views.panel({ ...child, parent, ask: () => run("ask"), discard: () => run("discard") });
-      if (!ui.panel.open(PANEL)) throw new Error("Could not open side chat");
+      if (current() === parent) browse(chat.history, chat.history.length - 1);
     } catch (error) {
       ui.toast.show({ message: String(error), variant: "error" });
     } finally {
@@ -133,7 +80,7 @@ export function setup(ctx: Plugin.Context, views: Views) {
     }
   }
 
-  async function prepareChild(parent: string, existing?: { id: string; agent?: string }) {
+  async function side(parent: string, chat: Chat, question?: string, entry?: Entry) {
     const source = await session.get({ sessionID: parent });
     if (!source.agent) throw new Error("Select an agent in the parent session first");
     const { data: agent } = await ctx.client.agent.get({
@@ -141,10 +88,12 @@ export function setup(ctx: Plugin.Context, views: Views) {
       location: source.location,
     });
     const rules = [...agent.permissions, ...(source.permissions ?? [])];
-    const fork = existing ?? (await session.fork({ sessionID: parent }));
+    const existing = chat.child
+      ? await session.get({ sessionID: chat.child }).catch(ignoreDeleted)
+      : undefined;
+    const reused = existing?.agent === source.agent;
+    const fork = reused ? existing : await session.fork({ sessionID: parent });
     try {
-      if (fork.agent !== source.agent)
-        throw new Error("The agent changed. Open /side and discard the old chat with d.");
       // 後のルールが優先される。許可を足さず、親の評価順のまま読み取り系だけを再現する。
       await session.update({
         sessionID: fork.id,
@@ -157,11 +106,49 @@ export function setup(ctx: Plugin.Context, views: Views) {
           { action: "read", resource: "*.env.*", effect: "deny" },
         ],
       });
-      return fork.id;
+      const { entry: instructions } = experimental.session.instructions;
+      await instructions.put({ sessionID: fork.id, key: "sidechat-context", value: CONTEXT });
+      if (entry)
+        await instructions.put({
+          sessionID: fork.id,
+          key: `sidechat-btw-${++chat.transfers}`,
+          value: pair(entry),
+        });
+      if (question) await session.prompt({ sessionID: fork.id, text: question });
+      const terminals = await experimental.persistentPty.list({ sessionID: parent });
+      const previous = terminals.find((terminal) => terminal.id === chat.pty);
+      if (!reused || previous !== terminals.at(-1) || previous?.status !== "running") {
+        if (previous) await experimental.persistentPty.remove({ ptyID: previous.id });
+        delete chat.pty;
+        const terminal = await experimental.persistentPty.create({
+          sessionID: parent,
+          command: process.execPath,
+          args: ["--session", fork.id],
+          cwd: source.location.directory,
+          title: "Side chat",
+          env: {},
+        });
+        chat.pty = terminal.id;
+      }
     } catch (error) {
-      if (!existing) await session.remove({ sessionID: fork.id }).catch(ignoreDeleted);
+      if (!reused) await session.remove({ sessionID: fork.id }).catch(ignoreDeleted);
       throw error;
     }
+    chat.child = fork.id;
+    if (current() !== parent) return;
+    // 本体の端末paneの表示状態を読むAPIが無いので、terminal.toggle のtitleで判断する。
+    const title = () =>
+      ctx.keymap.commands().find((command) => command.id === "terminal.toggle")?.title;
+    if (!title()) throw new Error("Could not open the terminal pane");
+    if (title() === "Hide terminal pane") {
+      ctx.keymap.dispatch("terminal.toggle");
+      // 本体は隠した状態を保存の完了後に反映する。反映前に続けると、2回目も隠す側に入る。
+      for (let waited = 0; title() === "Hide terminal pane"; waited += 10) {
+        if (waited >= 2_000) throw new Error("Could not open the terminal pane");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    ctx.keymap.dispatch("terminal.toggle");
   }
 
   function browse(history: Entry[], index: number) {
@@ -192,23 +179,6 @@ export function setup(ctx: Plugin.Context, views: Views) {
       },
     });
   }
-}
-
-export async function reviewPermission(
-  ctx: Plugin.Context,
-  request: { sessionID: string; id: string; action: string; resources: string[]; message?: string },
-) {
-  const allow = await ctx.ui.dialog.confirm({
-    title: `Side chat: allow ${request.action}?`,
-    message: [request.message, ...request.resources].filter(Boolean).join("\n"),
-    label: { confirm: "Allow once", cancel: "Reject" },
-  });
-  if (allow === undefined) return;
-  await ctx.client.permission.reply({
-    sessionID: request.sessionID,
-    requestID: request.id,
-    decision: allow ? "once" : "reject",
-  });
 }
 
 function readActions(pattern: string) {

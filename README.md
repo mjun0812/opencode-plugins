@@ -6,11 +6,11 @@ My [OpenCode](https://opencode.ai) plugins.
 
 ## Plugins
 
-| Plugin                                                | Type        | Description                                                                                   |
-| ----------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| [auto-mode](packages/auto-mode/README.md)             | Server, TUI | Lets a model approve or block tool calls instead of asking you, like Claude Code's auto mode. |
-| [sidechat](packages/sidechat/README.md)               | TUI         | Browse question history with `/btw` and investigate further in a read-only `/side` panel.     |
-| [subagent-status](packages/subagent-status/README.md) | TUI         | Lists running subagents above the composer, one per line.                                     |
+| Plugin                                                | Type        | Description                                                                                                                            |
+| ----------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [auto-mode](packages/auto-mode/README.md)             | Server, TUI | Lets a model approve or block tool calls instead of asking you, like Claude Code's auto mode.                                          |
+| [sidechat](packages/sidechat/README.md)               | TUI         | Browse question history with `/btw` and investigate further in a read-only OpenCode that `/side` opens on a fork in the terminal pane. |
+| [subagent-status](packages/subagent-status/README.md) | TUI         | Lists running subagents above the composer, one per line.                                                                              |
 
 ![auto-mode blocking a force push the user did not ask for](packages/auto-mode/images/screenshot.png)
 
