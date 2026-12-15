@@ -4,6 +4,8 @@
 
 An OpenCode TUI plugin for asking questions without adding messages to your main conversation. It adds history to the built-in `/btw` command. For further investigation, `/side` opens a read-only OpenCode on a fork of the conversation in the terminal pane on the right.
 
+![A follow-up question on the forked conversation in the read-only OpenCode in the right terminal pane](images/screenshot.png)
+
 ## Installation
 
 Requires OpenCode 2.5.1 or later. This TUI-only plugin is registered in `plugins` in `cli.json`.

@@ -4,6 +4,8 @@
 
 メインの会話に書き込まず、別の質問ができるOpenCodeのTUI plugin。標準の `/btw` に履歴を追加する。詳しく調べたいときは、`/side` で会話をforkした読み取り専用のOpenCodeを右の端末paneに開ける。
 
+![右の端末paneに開いた読み取り専用のOpenCodeで、forkした会話に続けて質問した画面](images/screenshot.png)
+
 ## Installation
 
 OpenCode 2.5.1以降で使える。TUI専用なので `cli.json` の `plugins` に登録される。
