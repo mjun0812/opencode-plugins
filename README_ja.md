@@ -14,6 +14,8 @@ My [OpenCode](https://opencode.ai) plugins.
 
 ![auto-modeが、頼まれていないforce pushを止めた画面](packages/auto-mode/images/screenshot.png)
 
+![sidechatの/sideが、右の端末paneに読み取り専用のOpenCodeを開いた画面](packages/sidechat/images/screenshot.png)
+
 ![subagent-statusが入力欄の上に並べたサブエージェント](packages/subagent-status/images/screenshot.png)
 
 ## Installation

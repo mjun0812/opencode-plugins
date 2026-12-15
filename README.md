@@ -14,6 +14,8 @@ My [OpenCode](https://opencode.ai) plugins.
 
 ![auto-mode blocking a force push the user did not ask for](packages/auto-mode/images/screenshot.png)
 
+![sidechat's /side opening a read-only OpenCode in the right terminal pane](packages/sidechat/images/screenshot.png)
+
 ![Subagents listed above the composer by subagent-status](packages/subagent-status/images/screenshot.png)
 
 ## Installation
